@@ -1,0 +1,22 @@
+name: Another mod or the API
+description: Aetherion doesn't work with a mod, or your addon needs something from the API
+labels: [compatibility]
+body:
+  - type: input
+    id: mod
+    attributes:
+      label: Which mod, and which version?
+      description: A link helps.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What goes wrong, or what is missing in the API?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag the file logs/latest.log in here. Logs can contain your user name; take it out if you don't want it public.

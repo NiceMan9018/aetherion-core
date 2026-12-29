@@ -1,0 +1,8 @@
+option.AE_MARK=Corner mark
+option.AE_MARK.comment=Draws an 8x8 mark in the bottom-left corner.
+value.AE_MARK.0=None
+value.AE_MARK.1=Blue
+value.AE_MARK.2=Green
+option.AE_BRIGHT=Bright
+screen.MARKS=Marks
+profile.MARKED=Marked

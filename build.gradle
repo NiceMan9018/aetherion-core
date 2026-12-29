@@ -1,0 +1,469 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'idea'
+    id 'net.neoforged.moddev' version '2.0.150'
+}
+
+version = mod_version
+group = mod_group_id
+
+repositories {
+    mavenLocal()
+    mavenCentral()
+    // Phase 5.2: mods for the compatibility runs (-PwithMods), and nothing else from there.
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+// Phase 5.2: `-PwithMods` loads Create, FramedBlocks and Fusion into the self-test run, in their own game folder
+// (run-mods), so the usual run folder and its test world never see them.
+def withMods = providers.gradleProperty('withMods').isPresent()
+
+// DH.1: `-PwithDh` loads Distant Horizons the same way, in run-dh, and runs only its checks (debug/DhSelfTest.java).
+def withDh = providers.gradleProperty('withDh').isPresent()
+
+// `-Pgl33` runs the self-test and the join test on OpenGL 3.3, as strictly as a newer graphics card allows: the driver
+// is asked for a real 3.3 context, whose shader compiler stops at GLSL 3.30, and LWJGL hides every function that came
+// later, so calling one fails instead of quietly working. Everything has to pass there too.
+def gl33 = providers.gradleProperty('gl33').isPresent()
+// The extensions OpenGL 4.0 to 4.6 are made of (as LWJGL 3.3.3 lists them), and a few newer ones Aetherion knows.
+def newerThanGl33 = '''
+    ARB_draw_buffers_blend ARB_draw_indirect ARB_gpu_shader5 ARB_gpu_shader_fp64 ARB_sample_shading ARB_shader_subroutine
+    ARB_tessellation_shader ARB_texture_buffer_object_rgb32 ARB_texture_cube_map_array ARB_texture_gather ARB_texture_query_lod
+    ARB_transform_feedback2 ARB_transform_feedback3
+    ARB_ES2_compatibility ARB_get_program_binary ARB_separate_shader_objects ARB_shader_precision ARB_vertex_attrib_64bit
+    ARB_viewport_array
+    ARB_base_instance ARB_compressed_texture_pixel_storage ARB_conservative_depth ARB_internalformat_query
+    ARB_map_buffer_alignment ARB_shader_atomic_counters ARB_shader_image_load_store ARB_shading_language_420pack
+    ARB_shading_language_packing ARB_texture_compression_bptc ARB_texture_storage ARB_transform_feedback_instanced
+    ARB_ES3_compatibility ARB_arrays_of_arrays ARB_clear_buffer_object ARB_compute_shader ARB_copy_image ARB_debug_output
+    ARB_explicit_uniform_location ARB_fragment_layer_viewport ARB_framebuffer_no_attachments ARB_internalformat_query2
+    ARB_invalidate_subdata ARB_multi_draw_indirect ARB_program_interface_query ARB_robust_buffer_access_behavior
+    ARB_shader_image_size ARB_shader_storage_buffer_object ARB_stencil_texturing ARB_texture_buffer_range
+    ARB_texture_query_levels ARB_texture_storage_multisample ARB_texture_view ARB_vertex_attrib_binding EXT_debug_label KHR_debug
+    ARB_buffer_storage ARB_clear_texture ARB_enhanced_layouts ARB_multi_bind ARB_query_buffer_object
+    ARB_texture_mirror_clamp_to_edge ARB_texture_stencil8 ARB_vertex_type_10f_11f_11f_rev
+    ARB_ES3_1_compatibility ARB_clip_control ARB_conditional_render_inverted ARB_cull_distance ARB_derivative_control
+    ARB_direct_state_access ARB_get_texture_sub_image ARB_shader_texture_image_samples ARB_texture_barrier
+    KHR_context_flush_control KHR_robustness
+    ARB_gl_spirv ARB_indirect_parameters ARB_pipeline_statistics_query ARB_polygon_offset_clamp ARB_shader_atomic_counter_ops
+    ARB_shader_draw_parameters ARB_shader_group_vote ARB_spirv_extensions ARB_texture_filter_anisotropic
+    ARB_transform_feedback_overflow_query KHR_no_error
+    EXT_direct_state_access KHR_parallel_shader_compile ARB_parallel_shader_compile ARB_bindless_texture ARB_sparse_texture
+'''.split().collect { "GL_$it" }.join(',')
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+// Code that runs before the game window opens (early/DriverRecognition.java). NeoForge loads a jar with such
+// services as a service and not as a mod, so players get a jar holding this plus the mod's jar (playerJar).
+sourceSets {
+    early
+}
+
+neoForge {
+    // Specify the version of NeoForge to use.
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    // This line is optional. Access Transformers are automatically detected
+    // accessTransformers.add('src/main/resources/META-INF/accesstransformer.cfg')
+
+    // Default run configurations.
+    // These can be tweaked, removed, or duplicated as needed.
+    runs {
+        client {
+            client()
+
+            // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            if (providers.gradleProperty('gameXmx').isPresent()) {
+                jvmArgument "-Xmx${providers.gradleProperty('gameXmx').get()}"
+            }
+        }
+
+        // Boots straight into the "New World" save and runs the Phase 2 isolation self-test
+        // (debug/SelfTest.java), then quits. Look for "[Aetherion self-test] RESULT" in the log.
+        // It has its own game folder (a copy of run), so it never changes the player's settings, packs or world.
+        clientSelfTest {
+            client()
+            gameDirectory = project.file('run-selftest')
+            if (withMods) {
+                gameDirectory = project.file('run-mods')
+            }
+            if (withDh) {
+                gameDirectory = project.file('run-dh')
+            }
+            // -PdhBenchmark[=<start of a setting's name>]: frame times with Distant Horizons (debug/DhBenchmark.java), in the folder of the comparison with Iris.
+            def dhBenchmark = providers.gradleProperty('dhBenchmark').isPresent()
+            if (dhBenchmark) {
+                gameDirectory = project.file('run-dh-compare')
+            }
+            programArguments.addAll '--quickPlaySingleplayer', dhBenchmark ? 'Playtest' : 'New World'
+            // Optional: -PgameSize=1920x1080 opens the window with this size.
+            if (providers.gradleProperty('gameSize').isPresent()) {
+                def size = providers.gradleProperty('gameSize').get().split('x')
+                programArguments.addAll '--width', size[0], '--height', size[1]
+            }
+            systemProperty 'aetherion.dhBenchmark', dhBenchmark.toString()
+            systemProperty 'aetherion.dhBenchmarkOnly', providers.gradleProperty('dhBenchmark').getOrElse('')
+            systemProperty 'aetherion.selftest', 'true'
+            if (gl33) {
+                systemProperty 'org.lwjgl.opengl.extensionFilter', newerThanGl33
+            }
+            // Optional: -PgameXmx=2G caps the game's heap (default: a quarter of the machine's memory).
+            if (providers.gradleProperty('gameXmx').isPresent()) {
+                jvmArgument "-Xmx${providers.gradleProperty('gameXmx').get()}"
+            }
+            // Optional: also compile every program of each pack in this folder (Phase 4b.3 coverage).
+            systemProperty 'aetherion.compileTestPacks', providers.gradleProperty('packsDir').getOrElse('')
+            // Optional: run one real pack (a .zip path) at the end and save run/screenshots/aetherion_realpack.png.
+            systemProperty 'aetherion.showPack', providers.gradleProperty('showPack').getOrElse('')
+            // Optional: -Pbenchmark[=<pack in run-selftest/shaderpacks>] runs only the frame-time benchmark
+            // (debug/TerrainBenchmark.java): vanilla, GL 3.3, GL 4.5, and with the pack on both GL paths.
+            systemProperty 'aetherion.benchmark', providers.gradleProperty('benchmark').isPresent().toString()
+            if (providers.gradleProperty('benchmark').isPresent() && !providers.gradleProperty('benchmark').get().isEmpty()) {
+                systemProperty 'aetherion.benchmarkPack', providers.gradleProperty('benchmark').get()
+            }
+            // Optional: -PallocProfile[=<pack in run-selftest/shaderpacks>] runs only the allocation profile (debug/AllocationProfile.java).
+            if (providers.gradleProperty('allocProfile').isPresent()) {
+                systemProperty 'aetherion.allocProfile', providers.gradleProperty('allocProfile').get()
+            }
+            // Optional: -PsceneProfile[=<pack in run-selftest/shaderpacks>] runs only the scene profile (debug/SceneProfile.java, Phase 7.1).
+            if (providers.gradleProperty('sceneProfile').isPresent()) {
+                systemProperty 'aetherion.sceneProfile', providers.gradleProperty('sceneProfile').get()
+            }
+            // Optional: -PterrainMemory=<pack in run-selftest/shaderpacks> compares terrain memory without and with it (debug/TerrainMemoryProfile.java).
+            if (providers.gradleProperty('terrainMemory').isPresent()) {
+                systemProperty 'aetherion.terrainMemory', providers.gradleProperty('terrainMemory').get()
+            }
+            // Optional: -PparticleProfile runs only the particle culling benchmark (debug/ParticleProfile.java).
+            systemProperty 'aetherion.particleProfile', providers.gradleProperty('particleProfile').isPresent().toString()
+            // Optional: -PpackCompare=<pack>,<pack>,... (or "off") takes pictures and frame times of each at the same places (debug/PackCompare.java).
+            if (providers.gradleProperty('packCompare').isPresent()) {
+                systemProperty 'aetherion.packCompare', providers.gradleProperty('packCompare').get()
+                systemProperty 'aetherion.packCompareSet', providers.gradleProperty('packCompareSet').getOrElse('views')
+            }
+            // Only the checks of packs in Aetherion's own format: -PnativeTest, and of those only the ones with portals: -PnativeTest=portals
+            if (providers.gradleProperty('nativeTest').isPresent()) {
+                systemProperty 'aetherion.nativeTest', providers.gradleProperty('nativeTest').get()
+            }
+            // Optional: -PframeDump=<pack in run-selftest/shaderpacks> dumps frames on a shore with the camera swinging (debug/FrameDump.java).
+            if (providers.gradleProperty('frameDump').isPresent()) {
+                systemProperty 'aetherion.frameDump', providers.gradleProperty('frameDump').get()
+            }
+        }
+
+        // -PjoinTest=<pack in run-selftest/shaderpacks>: from the title screen into the world with the pack
+        // selected, out and in again (debug/JoinSelfTest.java).
+        clientJoinTest {
+            client()
+            gameDirectory = project.file('run-selftest')
+            systemProperty 'aetherion.joinTest', providers.gradleProperty('joinTest').getOrElse('')
+            if (gl33) {
+                systemProperty 'org.lwjgl.opengl.extensionFilter', newerThanGl33
+            }
+            jvmArgument "-Xmx${providers.gradleProperty('gameXmx').getOrElse('2G')}"
+        }
+
+        // A real modpack's mods (copied into run-modpack/mods, its own game folder), for compatibility play-tests.
+        clientModpack {
+            client()
+            gameDirectory = project.file('run-modpack')
+            programArguments.addAll '--quickPlaySingleplayer', 'New World'
+        }
+
+        // DH.7: next to Iris + Distant Horizons (../iris-reference, runClientDh). Its own game folder holds the DH jar.
+        clientDhCompare {
+            client()
+            gameDirectory = project.file('run-dh-compare')
+            programArguments.addAll '--quickPlaySingleplayer', 'Playtest'
+            if (providers.gradleProperty('gameXmx').isPresent()) {
+                jvmArgument "-Xmx${providers.gradleProperty('gameXmx').get()}"
+            }
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        // This run config launches GameTestServer and runs all registered gametests, then exits.
+        // By default, the server will crash when no gametests are provided.
+        // The gametest system is also enabled by default for other run configs under the /test command.
+        gameTestServer {
+            type = "gameTestServer"
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+
+            // example of overriding the workingDirectory set in configureEach above, uncomment if you want to use it
+            // gameDirectory = project.file('run-data')
+
+            // Specify the modid for data generation, where to output the resulting resource, and where to look for existing resources.
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+
+        // applies to all the run configs above
+        configureEach {
+            // Recommended logging data for a userdev environment
+            // The markers can be added/remove as needed separated by commas.
+            // "SCAN": For mods scan.
+            // "REGISTRIES": For firing of registry events.
+            // "REGISTRYDUMP": For getting the contents of all registries.
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+
+            // Recommended logging level for the console
+            // You can set various levels here.
+            // Please read: https://stackoverflow.com/questions/2031163/when-to-use-the-different-log-levels
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        // define mod <-> source bindings
+        // these are used to tell the game which sources are for which mod
+        // mostly optional in a single mod project
+        // but multi mod projects should define one per mod
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+        // Loaded before the window opens, in a module layer of its own (src/early).
+        aetherion_early {
+            sourceSet(sourceSets.early)
+        }
+    }
+    addModdingDependenciesTo(sourceSets.early)
+}
+
+// Include resources generated by data generators.
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+
+dependencies {
+    // Plain JUnit tests for code that does not touch Minecraft (shader pack loading, Phase 4b).
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // The uniform maths (Phase 4b.4) uses JOML; this is the version Minecraft 1.21.1 ships.
+    testImplementation 'org.joml:joml:1.10.5'
+    testImplementation sourceSets.early.output
+    testImplementation files({ sourceSets.early.compileClasspath })
+    // Pack textures read their .mcmeta with Gson; this is the version Minecraft 1.21.1 ships.
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    // The reference GLSL compiler: holds Overclocked's shaders against OpenGL 3.3 (OverclockedGlslTest). Only for tests, never shipped.
+    def os = System.getProperty('os.name').toLowerCase()
+    def lwjglNatives = os.contains('win') ? 'natives-windows' : os.contains('mac') ? 'natives-macos-arm64' : 'natives-linux'
+    ['lwjgl', 'lwjgl-shaderc'].each {
+        testImplementation "org.lwjgl:${it}:3.3.3"
+        testRuntimeOnly "org.lwjgl:${it}:3.3.3:${lwjglNatives}"
+    }
+    // Phase 5.2 compatibility runs (-PwithMods): Create (Flywheel instancing, custom block entity
+    // renderers), FramedBlocks (BakedModels that read ModelData) and Fusion (connected textures).
+    // Pinned Modrinth version ids for NeoForge 1.21.1; runtime only, never shipped or compiled against.
+    if (withMods) {
+        runtimeOnly 'maven.modrinth:create:UjX6dr61'          // 6.0.10+mc1.21.1
+        runtimeOnly 'maven.modrinth:framedblocks:5g0Yxvfb'    // 10.6.3
+        runtimeOnly 'maven.modrinth:fusion-connected-textures:bMsje0Q7' // 1.3.17-neoforge-mc1.21.1
+    }
+    // Distant Horizons 3.4.1-1.21.1 (IP.6): optional at runtime, compiled against for its API.
+    compileOnly 'maven.modrinth:distanthorizons:BoqqUsRP'
+    if (withDh) {
+        runtimeOnly 'maven.modrinth:distanthorizons:BoqqUsRP'
+    }
+    // Example mod dependency with JEI
+    // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
+    // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
+    // compileOnly "mezz.jei:jei-${mc_version}-forge-api:${jei_version}"
+    // runtimeOnly "mezz.jei:jei-${mc_version}-forge:${jei_version}"
+
+    // Example mod dependency using a mod jar from ./libs with a flat dir repository
+    // This maps to ./libs/coolmod-${mc_version}-${coolmod_version}.jar
+    // The group id is ignored when searching -- in this case, it is "blank"
+    // implementation "blank:coolmod-${mc_version}:${coolmod_version}"
+
+    // Example mod dependency using a file as dependency
+    // implementation files("libs/coolmod-${mc_version}-${coolmod_version}.jar")
+
+    // Example project dependency using a sister or child project:
+    // implementation project(":myproject")
+
+    // For more info:
+    // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
+    // http://www.gradle.org/docs/current/userguide/dependency_management.html
+}
+
+// This block of code expands all declared replace properties in the specified resource targets.
+// A missing property will result in an error. Properties are expanded using ${} Groovy notation.
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [minecraft_version      : minecraft_version,
+                             minecraft_version_range: minecraft_version_range,
+                             neo_version            : neo_version,
+                             neo_version_range      : neo_version_range,
+                             loader_version_range   : loader_version_range,
+                             mod_id                 : mod_id,
+                             mod_name               : mod_name,
+                             mod_license            : mod_license,
+                             mod_version            : mod_version,
+                             mod_authors            : mod_authors,
+                             mod_description        : mod_description]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+
+// Include the output of "generateModMetadata" as an input directory for the build
+// this works with both building through Gradle and the IDE.
+sourceSets.main.resources.srcDir generateModMetadata
+// To avoid having to run "generateModMetadata" manually, make it run on every project reload
+neoForge.ideSyncTask generateModMetadata
+
+// The jar for the mods folder: build/libs/<name>.jar. The plain mod jar (published for companion mods) goes to build/mod.
+tasks.named('jar', Jar) {
+    destinationDirectory = layout.buildDirectory.dir('mod')
+    from 'LICENSE.md'
+}
+var playerJar = tasks.register('playerJar', Jar) {
+    group = 'build'
+    description = 'The jar for the mods folder: the early part with the mod inside it.'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    from sourceSets.early.output
+    from 'LICENSE.md'
+    from(tasks.named('jar', Jar).flatMap { it.archiveFile }) {
+        into 'META-INF/aetherion'
+        rename { 'aetherion_core-mod.jar' }
+    }
+    manifest {
+        attributes 'FMLModType': 'LIBRARY', 'Automatic-Module-Name': 'aetherion_early'
+    }
+}
+tasks.named('assemble') { dependsOn playerJar }
+
+// What other mods get to build against: only the api package. Compiled without the rest of Aetherion, so nothing of the
+// engine can slip into it. `./gradlew apiKit` puts it with its guide into build/api-kit.
+var apiSources = fileTree('src/main/java') { include '**/aetherion_core/api/**' }
+var compileApi = tasks.register('compileApi', JavaCompile) {
+    source = apiSources
+    classpath = sourceSets.main.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('api/classes')
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+var apiJar = tasks.register('apiJar', Jar) {
+    archiveClassifier = 'api'
+    destinationDirectory = layout.buildDirectory.dir('api')
+    from(compileApi) { include '**/*.class' } // not Gradle's own notes
+    from 'docs/api/LICENSE' // MIT, unlike the engine
+}
+var apiSourcesJar = tasks.register('apiSourcesJar', Jar) {
+    archiveClassifier = 'api-sources'
+    destinationDirectory = layout.buildDirectory.dir('api')
+    from apiSources
+    from 'docs/api/LICENSE'
+}
+// The guide's example has to work against that jar alone.
+var compileApiExample = tasks.register('compileApiExample', JavaCompile) {
+    source = fileTree('docs/api') { include '*.java' }
+    classpath = files(apiJar) + sourceSets.main.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('api/example')
+    options.release = 21
+    options.encoding = 'UTF-8'
+}
+tasks.register('apiKit', Sync) {
+    group = 'build'
+    description = 'The public API for other mods, with its guide and nothing of the engine.'
+    dependsOn compileApiExample
+    from apiJar, apiSourcesJar
+    from 'docs/api'
+    into layout.buildDirectory.dir('api-kit')
+}
+// Aetherion's own shader pack as a download of its own: never part of the mod's jar. No version in the name, because the
+// game keeps a player's settings of a pack under its file name.
+tasks.register('overclockedZip', Zip) {
+    group = 'build'
+    description = 'The Overclocked shader pack for a release: build/release/Overclocked.zip.'
+    from 'packs/Overclocked'
+    archiveFileName = 'Overclocked.zip'
+    destinationDirectory = layout.buildDirectory.dir('release')
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+// Aetherion's own shader pack (packs/Overclocked), as it is now, into the game folders before a game starts.
+['run', 'run-selftest'].each { folder ->
+    var copyPack = tasks.register("copyOverclocked_${folder}", Sync) {
+        from 'packs/Overclocked'
+        into "${folder}/shaderpacks/Overclocked"
+    }
+    tasks.matching { it.name == (folder == 'run' ? 'runClient' : 'runClientSelfTest') || folder == 'run-selftest' && it.name == 'runClientJoinTest' }
+            .configureEach { dependsOn copyPack }
+}
+
+// -Pgl33: NeoForge opens the window with the newest OpenGL its config does not rule out. Without -Pgl33 the entry goes again.
+tasks.matching { it.name == 'runClientSelfTest' || it.name == 'runClientJoinTest' }.configureEach {
+    def only33 = gl33
+    doFirst {
+        def config = gameDirectory.file('config/fml.toml').get().asFile
+        def key = 'earlyWindowSkipGLVersions = '
+        def none = key + '[]'
+        def newer = key + '["4.6", "4.5", "4.4", "4.3", "4.2", "4.1", "4.0"]'
+        def text = config.exists() ? config.getText('UTF-8') : ''
+        if (!only33) {
+            text = text.replace(newer, none)
+        } else if (text.contains(key)) {
+            text = text.replaceFirst(java.util.regex.Pattern.quote(key) + '.*', java.util.regex.Matcher.quoteReplacement(newer))
+        } else {
+            text += newer + '\n'
+        }
+        if (config.exists() ? text != config.getText('UTF-8') : only33) {
+            config.parentFile.mkdirs()
+            config.setText(text, 'UTF-8')
+        }
+    }
+}
+
+// Example configuration to allow publishing using the maven-publish plugin
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            // The folder name ("Aetherion Core") is not a valid Maven id; companion mods depend on this.
+            artifactId = mod_id
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/repo"
+        }
+    }
+}
+
+// IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
+
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    // Optional smoke test over real packs: ./gradlew test -PpacksDir=<folder with shader packs>
+    systemProperty 'aetherion.packsDir', providers.gradleProperty('packsDir').getOrElse('')
+    testLogging {
+        showStandardStreams = providers.gradleProperty('packsDir').isPresent()
+    }
+}
