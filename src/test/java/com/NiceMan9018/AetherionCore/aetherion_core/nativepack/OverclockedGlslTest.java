@@ -31,6 +31,7 @@ class OverclockedGlslTest {
 
     @BeforeAll
     static void start() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(PACK), "Overclocked has a repository of its own");
         compiler = Shaderc.shaderc_compiler_initialize();
         options = Shaderc.shaderc_compile_options_initialize();
         Shaderc.shaderc_compile_options_set_target_env(options, Shaderc.shaderc_target_env_opengl, Shaderc.shaderc_env_version_opengl_4_5);
@@ -41,6 +42,9 @@ class OverclockedGlslTest {
 
     @AfterAll
     static void stop() {
+        if (compiler == 0) {
+            return;
+        }
         Shaderc.shaderc_compile_options_release(options);
         Shaderc.shaderc_compiler_release(compiler);
     }

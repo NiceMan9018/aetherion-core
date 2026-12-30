@@ -114,7 +114,7 @@
   "aetherion_core.option.compat_backend": "OpenGL Backend",
   "aetherion_core.option.compat_backend.tooltip": "Auto uses OpenGL 4.5 with multi-draw indirect when your driver has it, else OpenGL 3.3. GL 3.3 Core forces the compatibility backend even on a 4.5 driver, for testing or driver problems.",
   "aetherion_core.options.page.shaders": "Shaders",
-  "aetherion_core.options.page.portals": "Portals / Multi-World",
+  "aetherion_core.options.page.portals": "Portals",
   "aetherion_core.options.group.essentials": "Essentials",
   "aetherion_core.options.group.performance": "Performance",
   "aetherion_core.options.group.portals": "Portal Rendering",

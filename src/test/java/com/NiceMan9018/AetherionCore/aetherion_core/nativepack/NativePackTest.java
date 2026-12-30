@@ -44,6 +44,7 @@ class NativePackTest {
     /** Every file the pack names is there with all it includes, and every material can be read. */
     @Test
     void overclockedIsWholeInBothModes() throws IOException {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(OVERCLOCKED), "Overclocked has a repository of its own");
         assertTrue(NativePack.isPack(OVERCLOCKED));
         assertEquals(List.of("Overclocked#similarities", "Overclocked#horizons"), NativePack.idsOf(OVERCLOCKED));
         assertEquals("Overclocked Horizons", NativePack.displayName(OVERCLOCKED, "Overclocked#horizons"));

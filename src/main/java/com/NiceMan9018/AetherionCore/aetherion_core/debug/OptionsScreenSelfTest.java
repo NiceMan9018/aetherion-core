@@ -27,7 +27,7 @@ import org.slf4j.Logger;
  */
 final class OptionsScreenSelfTest {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final List<String> TABS = List.of("General", "Performance", "Shaders", "Portals / Multi-World");
+    private static final List<String> TABS = List.of("General", "Performance", "Shaders", "Portals");
     private static final Map<String, String> TAB_OF = Map.ofEntries(
             Map.entry("render_distance", "General"), Map.entry("simulation_distance", "General"),
             Map.entry("max_framerate", "General"), Map.entry("vsync", "General"), Map.entry("graphics", "General"),
@@ -41,8 +41,8 @@ final class OptionsScreenSelfTest {
             Map.entry("shader_pack", "Shaders"), Map.entry("shader_pack_off", "Shaders"), Map.entry("pack_settings", "Shaders"),
             Map.entry("shadow_resolution", "Shaders"), Map.entry("shader_render_scale", "Shaders"), Map.entry("shadow_distance_cap", "Shaders"),
             Map.entry("report_as_iris", "Shaders"),
-            Map.entry("portal_distance_cap", "Portals / Multi-World"),
-            Map.entry("portal_render_scale", "Portals / Multi-World"));
+            Map.entry("portal_distance_cap", "Portals"),
+            Map.entry("portal_render_scale", "Portals"));
     private static final int[] SCALES = {2, 3, 4};
     private static final String[] SHOT_TABS = {"render_distance", "build_threads", "shader_pack"};
 
@@ -53,6 +53,7 @@ final class OptionsScreenSelfTest {
     private boolean savedCompat;
     private boolean savedEntityCulling;
     private int shot;
+    private java.util.function.BooleanSupplier usual;
     private int shotAt;
     private static volatile String captureTo;
 
@@ -86,6 +87,16 @@ final class OptionsScreenSelfTest {
             savedLeaf = AetherionConfig.leafCulling;
             savedCompat = AetherionConfig.forceCompatBackend;
             savedEntityCulling = AetherionConfig.entityCulling;
+            // Only Aetherion is here: no page for portals, and the preset for laptops works without it. All else is checked with the page.
+            screen = new AetherionOptionsScreen(null);
+            minecraft.setScreen(screen);
+            boolean without = screen.tabTitles().equals(TABS.subList(0, 3)) && !screen.hasOption("portal_render_scale");
+            screen.clickOption("laptop_preset");
+            check.accept("options screen: no page for portals without a mod that opens some (" + screen.tabTitles() + ")",
+                    without && screen.isPending("render_distance"));
+            screen.clickUndo();
+            usual = com.NiceMan9018.AetherionCore.aetherion_core.client.gui.options.VideoOptionPages.portalsPossible;
+            com.NiceMan9018.AetherionCore.aetherion_core.client.gui.options.VideoOptionPages.portalsPossible = () -> true;
             screen = new AetherionOptionsScreen(null);
             minecraft.setScreen(screen);
             logic(minecraft);
@@ -198,6 +209,9 @@ final class OptionsScreenSelfTest {
     }
 
     void restore(Minecraft minecraft) {
+        if (usual != null) {
+            com.NiceMan9018.AetherionCore.aetherion_core.client.gui.options.VideoOptionPages.portalsPossible = usual;
+        }
         captureTo = null;
         boolean rebuild = AetherionConfig.leafCulling != savedLeaf || AetherionConfig.forceCompatBackend != savedCompat;
         AetherionConfig.setLeafCulling(savedLeaf);

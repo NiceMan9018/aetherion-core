@@ -13,7 +13,7 @@ A rendering engine for Minecraft 1.21.1 on NeoForge. It replaces Sodium and Iris
 
 - **Terrain, mobs and particles** are drawn by its own renderer, which leaves out what you can't see.
 - **Shader packs** made for OptiFine and Iris work. Tested with Complementary Reimagined, Bliss and AstraLex.
-- **Overclocked** is its own shader pack, in a format made for Aetherion. In our tests at 1080p it ran about three times as fast as Complementary.
+- **[Overclocked](https://github.com/NiceMan9018/overclocked)** is our own shader pack, in a format made for Aetherion. It is a separate download. In our tests at 1080p it ran about three times as fast as Complementary.
 - **Other worlds** can be drawn at the same time as yours, with their own light, weather, mobs and particles. [Transitional Gateways](https://github.com/NiceMan9018/transitional-gateways) uses this for its portals.
 - **PBR resource packs** and **Distant Horizons** are supported.
 - **Its own Video Settings screen.** Hold Shift while opening it to get Minecraft's own.
@@ -49,10 +49,10 @@ You need Java 21.
 ```
 
 1. Put the jar from `build/libs` into the `mods` folder.
-2. For Overclocked, run `./gradlew overclockedZip` and put `build/release/Overclocked.zip` into the `shaderpacks` folder. It is a separate download, not part of the mod.
+2. [Overclocked](https://github.com/NiceMan9018/overclocked) is a separate download: put its zip into the `shaderpacks` folder.
 3. Pick a shader pack in the game under Options > Video Settings > Shader Packs.
 
-To start the game straight from the project, run `./gradlew runClient`. It copies Overclocked for you.
+To start the game straight from the project, run `./gradlew runClient`. To have Overclocked in there and in the tests, clone [its repository](https://github.com/NiceMan9018/overclocked) into `packs/Overclocked` first.
 
 ## Something wrong, or an idea?
 
@@ -68,6 +68,6 @@ Other mods can use Aetherion through its API: say where an opening is and which 
 
 [PolyForm Shield 1.0.0](LICENSE.md). You may use, change and share Aetherion Core, but not to make a product that competes with it. The API for other mods (`docs/api` and the `api` package) is under the [MIT license](docs/api/LICENSE).
 
-The shader pack **Overclocked** (`packs/Overclocked`) is not under that license: [All Rights Reserved](packs/Overclocked/LICENSE.txt). You may play with it and include it unchanged in a modpack that credits it, but not share it in other ways or publish changed versions.
+The shader pack **[Overclocked](https://github.com/NiceMan9018/overclocked)** has its own repository and license: All Rights Reserved. You may play with it and include it unchanged in a modpack that credits it, but not share it in other ways or publish changed versions.
 
 Aetherion Core is not an official Minecraft product, and it isn't connected to Mojang, Sodium, Iris or Complementary.

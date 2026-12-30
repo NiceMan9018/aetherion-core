@@ -410,17 +410,20 @@ tasks.register('apiKit', Sync) {
 tasks.register('overclockedZip', Zip) {
     group = 'build'
     description = 'The Overclocked shader pack for a release: build/release/Overclocked.zip.'
-    from 'packs/Overclocked'
+    from('packs/Overclocked') { exclude '.git*', '.github', 'README.md', 'docs' }
     archiveFileName = 'Overclocked.zip'
     destinationDirectory = layout.buildDirectory.dir('release')
     preserveFileTimestamps = false
     reproducibleFileOrder = true
 }
 
-// Aetherion's own shader pack (packs/Overclocked), as it is now, into the game folders before a game starts.
+// Our shader pack, as it is now, into the game folders before a game starts. It has a repository of its own
+// (github.com/NiceMan9018/overclocked); without a copy of it in packs/Overclocked these steps are skipped.
+def hasOverclocked = file('packs/Overclocked/aetherion.pack.json').exists()
 ['run', 'run-selftest'].each { folder ->
     var copyPack = tasks.register("copyOverclocked_${folder}", Sync) {
-        from 'packs/Overclocked'
+        onlyIf { hasOverclocked }
+        from('packs/Overclocked') { exclude '.git*', '.github', 'README.md', 'docs' }
         into "${folder}/shaderpacks/Overclocked"
     }
     tasks.matching { it.name == (folder == 'run' ? 'runClient' : 'runClientSelfTest') || folder == 'run-selftest' && it.name == 'runClientJoinTest' }
@@ -476,6 +479,7 @@ idea {
 
 tasks.named('test', Test) {
     useJUnitPlatform()
+    inputs.files(fileTree('packs')) // the shader tests read the pack from there
     // Optional smoke test over real packs: ./gradlew test -PpacksDir=<folder with shader packs>
     systemProperty 'aetherion.packsDir', providers.gradleProperty('packsDir').getOrElse('')
     testLogging {

@@ -19,7 +19,7 @@ If another mod causes trouble, please [open an issue](../../issues/new/choose) a
 
 Many others made for OptiFine or Iris should work, but not every feature is supported. If a pack looks wrong, tell us its name and version.
 
-Overclocked is made in a format of Aetherion's own. It doesn't run in Iris or OptiFine.
+Overclocked is made in a format of Aetherion's own. It doesn't run in Iris or OptiFine. If something looks wrong only with Overclocked, please report it in [its own repository](https://github.com/NiceMan9018/overclocked/issues/new/choose).
 
 ## Which computers has it been tested on?
 
@@ -42,7 +42,7 @@ It depends on the scene. In the modpack All the Mods 10 it was level with or ahe
 1. Update your graphics driver.
 2. Try it without a shader pack. If that is much faster, lower the pack's shadow and quality settings, or try Overclocked.
 3. Lower the render distance.
-4. If it is only slow near portals: every portal you see draws another world. Lower "Portal Render Scale" in the Video Settings, under Portals.
+4. If it is only slow near portals: every portal you see draws another world. Lower "Portal Render Scale" in the Video Settings, under Portals. That page only shows up with a mod that adds portals, such as Transitional Gateways.
 5. In big modpacks, memory can run out before the graphics card does. In our tests, All the Mods 10 needed FerriteCore and ModernFix with 8 GB.
 
 Still slow? Open an issue with your graphics card, your settings and the place where it happens.
@@ -78,6 +78,16 @@ If the message says that the pack **needs a newer version of Aetherion**, update
 - Several portals in view cost speed under a shader pack: about 1 ms per frame for each further one in our test with Complementary, in a small window.
 - In the OpenGL 3.3 mode, effects that need compute shaders are missing, such as Bliss's flood-fill block lighting (off by default).
 - Distant Horizons works with OptiFine and Iris packs that support it, but not with Overclocked.
+
+## Does it do anything unusual on my computer?
+
+One thing, only on Windows, and only in the game's own memory. Graphics drivers look at a program's command line to recognise Minecraft, and then treat it in a special way. With NVIDIA that makes the game faster, but NeoForge hides it from the driver. With newer AMD drivers it is reported to make terrain invisible.
+
+So Aetherion changes the command line that the driver sees while the game window opens: with NVIDIA the driver recognises Minecraft, with AMD it doesn't. Right after that, the original is put back. No file, driver setting or other program is changed. You can read the code in [DriverRecognition.java](src/early/java/com/NiceMan9018/AetherionCore/early/DriverRecognition.java).
+
+To turn it off, set `nvidiaMinecraftProfile` or `hideMinecraftFromAmdDriver` to `false` in `config/aetherion_core-client.toml` and restart the game.
+
+Aetherion doesn't connect to the internet and doesn't send any data.
 
 ## Was this made with AI?
 

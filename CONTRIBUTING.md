@@ -15,4 +15,4 @@ Thanks for helping!
 
 ## License
 
-By sending a change you confirm that it is your own work, and you allow NiceMan9018 to license it under the terms of the part you changed: [PolyForm Shield 1.0.0](LICENSE.md) for the mod, [MIT](docs/api/LICENSE) for the API with its guide and example, and [Overclocked's own license](packs/Overclocked/LICENSE.txt) for the shader pack.
+By sending a change you confirm that it is your own work, and you allow NiceMan9018 to license it under the terms of the part you changed: [PolyForm Shield 1.0.0](LICENSE.md) for the mod, and [MIT](docs/api/LICENSE) for the API with its guide and example. The shader pack Overclocked has [its own repository](https://github.com/NiceMan9018/overclocked).

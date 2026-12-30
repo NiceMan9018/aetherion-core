@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Something looks wrong only with the Overclocked shader pack
+    url: https://github.com/NiceMan9018/overclocked/issues/new/choose
+    about: Overclocked has its own place for reports.

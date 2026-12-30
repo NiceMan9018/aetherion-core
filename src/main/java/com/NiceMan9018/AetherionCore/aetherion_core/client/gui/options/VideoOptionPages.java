@@ -133,11 +133,7 @@ public final class VideoOptionPages {
                 aetherionToggle("report_as_iris", () -> AetherionConfig.reportAsIris, AetherionConfig::setReportAsIris,
                         OptionEntry.Flag.RELOAD_PACK));
 
-        // ---------------------------------------------------------------- Portals / Multi-World
-        // 8.1: only what works today; render scale, shadows and recursion are added when they are built.
-        List<OptionEntry<?>> portals = List.of(portalRenderScale(), portalDistanceCap());
-
-        return List.of(
+        List<OptionPage> pages = new java.util.ArrayList<>(List.of(
                 page("general", Items.PAINTING,
                         group("essentials", essentials),
                         group("display", display),
@@ -147,9 +143,21 @@ public final class VideoOptionPages {
                         group("renderer", advanced)),
                 page("shaders", Items.AMETHYST_SHARD,
                         group("shader_pack", shaders),
-                        group("shader_pack_files", List.of(reloadPack(minecraft), openPackFolder()))),
-                page("portals", Items.ENDER_EYE,
-                        group("portals", portals)));
+                        group("shader_pack_files", List.of(reloadPack(minecraft), openPackFolder())))));
+        // ---------------------------------------------------------------- Portals: without a mod that opens some they would do nothing
+        if (portalsPossible.getAsBoolean()) {
+            pages.add(page("portals", Items.ENDER_EYE,
+                    group("portals", List.of(portalRenderScale(), portalDistanceCap()))));
+        }
+        return List.copyOf(pages);
+    }
+
+    /** Whether a mod is there that can open portals: Transitional Gateways, or any other that needs Aetherion. The self-test sets it. */
+    public static java.util.function.BooleanSupplier portalsPossible = VideoOptionPages::hasModOnAetherion;
+
+    private static boolean hasModOnAetherion() {
+        return net.neoforged.fml.ModList.get().getMods().stream().anyMatch(mod -> mod.getDependencies().stream()
+                .anyMatch(needed -> needed.getModId().equals(com.NiceMan9018.AetherionCore.aetherion_core.Aetherion_core.MODID)));
     }
 
     /**
