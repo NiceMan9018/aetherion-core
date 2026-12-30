@@ -16,7 +16,7 @@ import javax.annotation.Nullable;
 
 /**
  * What {@code aetherion.pack.json} says: the pack's modes and options, the textures it draws into, its shadow
- * cascades, the programs geometry is drawn with, the passes that follow, and the names it gives to blocks. The
+ * cascades, the programs geometry is drawn with, the passes that follow, and the names it gives to blocks and mobs. The
  * engine declares everything named here in GLSL itself, so shader files contain no layout, no texture unit and no
  * uniform declaration. Parsing knows nothing of OpenGL or of the game.
  *
@@ -24,8 +24,27 @@ import javax.annotation.Nullable;
  */
 public record PackManifest(String name, List<Mode> modes, List<Option> options, Map<String, Target> targets, Shadows shadows,
                            Map<String, Geometry> geometry, List<Pass> passes, Map<String, List<String>> materials,
-                           SunTilt sunTilt, Set<String> replaces, boolean jitter) {
-    public static final int FORMAT = 1;
+                           Map<String, List<String>> mobs, SunTilt sunTilt, Set<String> replaces, boolean jitter) {
+    /** Goes up with everything new a pack can ask for, so that an older Aetherion says so instead of failing somewhere in GLSL. 2: mobs. */
+    public static final int FORMAT = 2;
+
+    /** The pack is made for a later version of Aetherion. */
+    public static final class NewerFormat extends IllegalArgumentException {
+        NewerFormat(int format) {
+            super(PackFiles.MANIFEST + ": format " + format + ", this version of Aetherion reads up to " + FORMAT);
+        }
+
+        /** Whether that is why a pack did not load. */
+        public static boolean isCause(Throwable error) {
+            for (Throwable t = error; t != null; t = t.getCause()) {
+                if (t instanceof NewerFormat) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     /**
      * Material ids are stored in one byte; 0 is any block without a name, {@value #ENTITY_MATERIAL} what is no block,
      * {@value #HAND_MATERIAL} the first-person hand.
@@ -165,8 +184,14 @@ public record PackManifest(String name, List<Mode> modes, List<Option> options, 
         }
         Reader reader = new Reader(root, "");
         int format = (int) reader.number("format", 0);
-        if (format != FORMAT) {
-            throw new IllegalArgumentException(PackFiles.MANIFEST + ": format " + format + ", this version of Aetherion reads " + FORMAT);
+        if (format > FORMAT) {
+            throw new NewerFormat(format);
+        }
+        if (format < 1) {
+            throw new IllegalArgumentException(PackFiles.MANIFEST + ": format " + format + " does not exist");
+        }
+        if (format < 2 && root.has("mobs")) {
+            warnings.accept(PackFiles.MANIFEST + ": mobs need format 2, or an older Aetherion does not know that it cannot read them");
         }
         String name = reader.text("name", null);
 
@@ -304,6 +329,13 @@ public record PackManifest(String name, List<Mode> modes, List<Option> options, 
                 throw names.error("has more than " + MAX_MATERIALS + " materials");
             }
         }
+        Map<String, List<String>> mobs = new LinkedHashMap<>();
+        Reader kinds = reader.object("mobs");
+        if (kinds != null) {
+            for (String id : kinds.json.keySet()) {
+                mobs.put(id, kinds.list(id));
+            }
+        }
         for (String key : root.keySet()) {
             if (!KNOWN.contains(key)) {
                 warnings.accept(PackFiles.MANIFEST + ": '" + key + "' is not known");
@@ -324,14 +356,14 @@ public record PackManifest(String name, List<Mode> modes, List<Option> options, 
         }
         PackManifest manifest = new PackManifest(name, List.copyOf(modes), List.copyOf(options), Collections.unmodifiableMap(targets),
                 new Shadows(shadowSize, List.copyOf(cascades), sizeOption), Collections.unmodifiableMap(geometry), List.copyOf(passes),
-                Collections.unmodifiableMap(materials), new SunTilt(degrees, tiltOption != null ? tilt : null), Set.copyOf(reader.list("replaces")),
+                Collections.unmodifiableMap(materials), Collections.unmodifiableMap(mobs), new SunTilt(degrees, tiltOption != null ? tilt : null), Set.copyOf(reader.list("replaces")),
                 reader.flag("jitter"));
         manifest.check();
         return manifest;
     }
 
     private static final Set<String> KNOWN = Set.of("format", "name", "authors", "description", "modes", "options", "targets",
-            "shadows", "geometry", "passes", "materials", "sunTilt", "replaces", "jitter");
+            "shadows", "geometry", "passes", "materials", "mobs", "sunTilt", "replaces", "jitter");
     /** Parts of the game's own picture a pack may switch off to draw them itself. */
     public static final String SKY = "sky";
     public static final String CLOUDS = "clouds";

@@ -38,7 +38,8 @@ import org.lwjgl.system.Pointer;
  *
  * <p>Draw commands are built once per frame into native {@code counts}/{@code baseVertices} arrays.
  * Tier A copies them into the mapped indirect buffer and draws each region with one
- * {@code glMultiDrawElementsIndirect}; tier B passes the arrays to {@code glMultiDrawElementsBaseVertex}.
+ * {@code glMultiDrawElementsIndirect}; tier B, and tier A where {@link DrawMethod} says so, passes the arrays to
+ * {@code glMultiDrawElementsBaseVertex}.
  */
 public final class TerrainGpu implements AutoCloseable {
     private static final long UPLOAD_SEGMENT_BYTES = 16L << 20;
@@ -148,6 +149,16 @@ public final class TerrainGpu implements AutoCloseable {
         arena.step();
     }
 
+    /**
+     * Waits until this frame's part of the ring is free, as the first upload would. Before the time for uploads
+     * starts: a graphics card that is behind used all of it up, and only a few sections a frame got through.
+     */
+    public void awaitUploads() {
+        if (sync != null) {
+            sync.awaitCurrent();
+        }
+    }
+
     /** Clears the command arrays before they are rebuilt (they are kept when the view did not change). */
     public void resetCommands() {
         commands.count = 0;
@@ -191,7 +202,7 @@ public final class TerrainGpu implements AutoCloseable {
     /** Called when the commands were rebuilt; tier A uploads them into the indirect buffer. */
     public void finishCommands() {
         Commands c = commands;
-        if (c.indirect != null && c.count > 0) {
+        if (c.indirect != null && !DrawMethod.direct() && c.count > 0) {
             c.indirect.write(c.counts, c.baseVertices, c.count);
         }
     }
@@ -309,14 +320,19 @@ public final class TerrainGpu implements AutoCloseable {
             GL20C.glUniform3f(currentProgram.regionOffset, offsetX, offsetY, offsetZ);
         }
         Commands c = this.commands;
-        if (c.indirect != null) {
+        boolean indirect = c.indirect != null && !DrawMethod.direct();
+        DrawMethod.prepare();
+        if (indirect) {
+            DrawMethod.indirectDraws++;
             GL43C.glMultiDrawElementsIndirect(GL11C.GL_TRIANGLES, GL11C.GL_UNSIGNED_INT,
                     (long) firstCommand * IndirectCommandBuffer.COMMAND_BYTES, commands, 0);
         } else {
+            DrawMethod.directDraws++;
             GL32C.nglMultiDrawElementsBaseVertex(GL11C.GL_TRIANGLES, c.counts + 4L * firstCommand, GL11C.GL_UNSIGNED_INT,
                     c.indexPointers + (long) Pointer.POINTER_SIZE * firstCommand, commands,
                     c.baseVertices + 4L * firstCommand);
         }
+        DrawMethod.check(indirect);
     }
 
     /** Restores the state vanilla expects: no VAO, no program, and ShaderInstance's program cache reset. */

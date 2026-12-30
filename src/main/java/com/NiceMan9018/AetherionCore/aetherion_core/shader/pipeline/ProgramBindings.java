@@ -18,6 +18,7 @@ import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL33C;
+import org.lwjgl.opengl.GL42C;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.target.ShadowTargets;
 import org.lwjgl.system.MemoryStack;
 
@@ -41,8 +42,40 @@ public final class ProgramBindings {
         IMAGE
     }
 
-    /** A custom image's image uniform: image {@code index} goes to image unit {@code unit}. */
-    record ImageUnit(int index, int unit) {
+    /** What an image uniform writes to: a custom image, or the texture {@code colortexN}/{@code shadowcolorN} reads right now. */
+    private enum ImageSource { PACK, COLOR, SHADOW_COLOR }
+
+    /** An image uniform: image {@code index} of its source goes to image unit {@code unit}. */
+    record ImageUnit(ImageSource source, int index, int unit) {
+    }
+
+    /** {@code colorimg4} and {@code shadowcolorimg0}; null for any other name. */
+    @Nullable
+    private static ImageUnit targetImage(String name, int unit) {
+        boolean shadow = name.startsWith("shadowcolorimg");
+        if (!shadow && !name.startsWith("colorimg")) {
+            return null;
+        }
+        String number = name.substring(shadow ? "shadowcolorimg".length() : "colorimg".length());
+        if (!number.matches("\\d{1,2}")) {
+            return null;
+        }
+        int index = Integer.parseInt(number);
+        int count = shadow ? com.NiceMan9018.AetherionCore.aetherion_core.shader.target.ShadowSettings.MAX_COLORS
+                : com.NiceMan9018.AetherionCore.aetherion_core.shader.target.TargetSettings.MAX_COLOR_TARGETS;
+        return index < count ? new ImageUnit(shadow ? ImageSource.SHADOW_COLOR : ImageSource.COLOR, index, unit) : null;
+    }
+
+    private static void bindTargetImage(int unit, int texture) {
+        if (texture == 0) {
+            GL42C.glBindImageTexture(unit, 0, 0, false, 0, GL42C.GL_READ_WRITE, GL42C.GL_R32UI);
+            return;
+        }
+        int previous = GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+        int format = GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D, 0, GL11C.GL_TEXTURE_INTERNAL_FORMAT);
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, previous);
+        GL42C.glBindImageTexture(unit, texture, 0, false, 0, GL42C.GL_READ_WRITE, format);
     }
 
     public record Sampler(Source source, int index, int unit) {
@@ -116,16 +149,19 @@ public final class ProgramBindings {
                 }
                 if (isImage(glType)) {
                     int image = textures != null ? textures.images.declared().indexOfImage(name) : -1;
-                    if (image < 0) {
+                    ImageUnit unitOf = image >= 0 ? new ImageUnit(ImageSource.PACK, image, imageUnits.size())
+                            : targetImage(name, imageUnits.size());
+                    if (unitOf == null) {
                         unsupplied.add(name);
+                        com.mojang.logging.LogUtils.getLogger().warn("A shader of the pack writes to image '{}', which is not there", name);
                     } else {
-                        GL20C.glUniform1i(location, imageUnits.size());
-                        imageUnits.add(new ImageUnit(image, imageUnits.size()));
+                        GL20C.glUniform1i(location, unitOf.unit);
+                        imageUnits.add(unitOf);
                     }
                     continue;
                 }
                 if (isSampler(glType)) {
-                    int image = textures != null ? textures.find(stage, name, written) : -1;
+                    int image = textures != null ? textures.find(stage, name, written, dimensions(glType)) : -1;
                     if (image >= 0) {
                         textures.boundSamplers++;
                     }
@@ -264,17 +300,24 @@ public final class ProgramBindings {
                 case SPECULAR -> pbr != null && pbr.specular() != 0 ? pbr.specular() : defaults.black();
                 case ALBEDO -> albedo;
                 case LIGHTMAP -> lightmap;
-                case CUSTOM -> textures != null ? textures.texture(sampler.index) : 0;
-                case IMAGE -> -1;
+                case CUSTOM, IMAGE -> -1;
             };
             if (sampler.source == Source.IMAGE) {
                 bindTexture(sampler.unit, textures.images.target(sampler.index), textures.images.texture(sampler.index));
                 continue;
             }
+            if (sampler.source == Source.CUSTOM) {
+                bindTexture(sampler.unit, textures.target(sampler.index), textures.texture(sampler.index));
+                continue;
+            }
             bindTexture(sampler.unit, texture);
         }
         for (ImageUnit image : imageUnits) {
-            textures.images.bindImage(image.index, image.unit);
+            switch (image.source) {
+                case PACK -> textures.images.bindImage(image.index, image.unit);
+                case COLOR -> bindTargetImage(image.unit, targets.has(image.index) ? targets.readTexture(image.index) : 0);
+                case SHADOW_COLOR -> bindTargetImage(image.unit, shadow != null ? shadow.colorTexture(image.index) : 0);
+            }
         }
         GlStateManager._activeTexture(GL13C.GL_TEXTURE0);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -393,6 +436,14 @@ public final class ProgramBindings {
                  GL30C.GL_SAMPLER_2D_ARRAY, GL30C.GL_SAMPLER_2D_ARRAY_SHADOW, GL30C.GL_INT_SAMPLER_3D,
                  GL30C.GL_UNSIGNED_INT_SAMPLER_3D, GL30C.GL_INT_SAMPLER_1D, GL30C.GL_UNSIGNED_INT_SAMPLER_1D -> true;
             default -> false;
+        };
+    }
+
+    private static int dimensions(int samplerType) {
+        return switch (samplerType) {
+            case GL20C.GL_SAMPLER_1D, GL30C.GL_INT_SAMPLER_1D, GL30C.GL_UNSIGNED_INT_SAMPLER_1D -> 1;
+            case GL20C.GL_SAMPLER_3D, GL30C.GL_INT_SAMPLER_3D, GL30C.GL_UNSIGNED_INT_SAMPLER_3D -> 3;
+            default -> 2;
         };
     }
 

@@ -27,6 +27,8 @@ public final class RenderSection {
     public volatile int version;
     public boolean dirty = true;
     public boolean important;
+    /** Its newest build was urgent (a block just placed or broken): the result goes ahead of the others. */
+    public volatile boolean urgentResult;
     public boolean built;
     public boolean removed;
     /** When it was last seen or needed behind a portal; 0 when not looked at yet. */
@@ -34,6 +36,9 @@ public final class RenderSection {
 
     /** Bit {@code from * 6 + to} is set when a sightline can enter through face {@code from} and leave through {@code to}. */
     public long visibility = ALL_VISIBLE;
+
+    /** Its full opaque blocks for sight lines, see {@code SightGrid}; null when it has none. */
+    public long[] opaque;
 
     // Mesh, in the arena. Offsets are in vertices, relative to allocOffset.
     public int allocOffset = -1;

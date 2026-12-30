@@ -50,6 +50,31 @@ class GlslPatcherTest {
         assertFalse(body.contains("gl_Vertex") || body.contains("gl_Normal") || body.contains("gl_Color"), body);
     }
 
+    /** BSL 10 starts every program with a comment block. */
+    @Test
+    void versionMayFollowComments() {
+        String out = patch("/* \nBSL Shaders\n#version 999\nhttps://example.com \n*/ // more\n\n#version 120 \n#line 8 0\nvarying vec2 uv;\n"
+                + "void main() { uv = gl_Vertex.xy; }", GlslPatcher.Stage.VERTEX);
+        assertTrue(out.startsWith("#version 330 core\n"), out);
+        assertFalse(out.contains("#version 120"), out);
+        assertTrue(out.contains("out vec2 uv;"), out);
+        String none = patch("/* a */ varying vec2 uv;\n#version 150 core\n", GlslPatcher.Stage.VERTEX);
+        assertTrue(none.contains("out vec2 uv;"), "code before it: not the version line any more: " + none);
+    }
+
+    /** Photon: {@code #define BLOOM_UPSAMPLING_FILTER texture // [texture bicubic_filter]}. */
+    @Test
+    void defineMayRenameATextureFunction() {
+        String out = patch("#version 400 compatibility\nuniform sampler2D colortex0;\nin vec2 uv;\n#define FILTER texture // [texture other]\n"
+                + "#define OLD texture2D\nvoid main() { gl_FragData[0] = FILTER(colortex0, uv) + OLD (colortex0, uv); }", GlslPatcher.Stage.FRAGMENT);
+        assertTrue(out.contains("#define FILTER texture\n"), out);
+        assertTrue(out.contains("#define OLD texture\n"), out);
+        assertFalse(out.contains("aetherion_texture"), out);
+        String sampler = patch("#version 120\nuniform sampler2D texture;\n#define ALBEDO texture\nvarying vec2 uv;\n"
+                + "void main() { gl_FragColor = texture2D(ALBEDO, uv); }", GlslPatcher.Stage.FRAGMENT);
+        assertTrue(sampler.contains("#define ALBEDO aetherion_texture"), sampler);
+    }
+
     @Test
     void upgradesLegacyFragmentShader() {
         String source = """
@@ -183,6 +208,26 @@ class GlslPatcherTest {
         String unknown = "out vec4 a;\nout vec4 b;\nvoid main() {}";
         assertEquals(null, GlslPatcher.locationZeroOutput(unknown));
         assertEquals(unknown, GlslPatcher.injectAlphaTest(unknown));
+    }
+
+    /** Photon: which output sits at location 0 depends on the program, and one of them has no alpha. */
+    @Test
+    void alphaTestTakesTheOutputOfTheCompiledBranch() {
+        String tested = GlslPatcher.injectAlphaTest("#version 400 core\n#ifdef A\nlayout(location = 0) out vec4 one;\n#else\n"
+                + "layout(location = 0) out vec3 two;\n#endif\nvoid main() {}");
+        assertTrue(tested.contains("out vec4 one;\n#define aetherion_alphaOutput one\n"), tested);
+        assertTrue(!tested.contains("aetherion_alphaOutput two"), tested);
+        assertTrue(tested.endsWith("#ifdef aetherion_alphaOutput\n    if (aetherion_alphaOutput.a < aetherion_alphaTest) discard;\n#endif\n}\n"), tested);
+    }
+
+    /** Photon packs the light into the first output's alpha and tests the texture itself. */
+    @Test
+    void alphaTestIsLeftToAPackThatDiscardsItself() {
+        String own = "#version 400 core\nlayout(location = 0) out vec4 data;\nvoid main() { if (a < alphaTestRef) { discard; } data = vec4(0.0); }";
+        assertEquals(own, GlslPatcher.injectAlphaTest(own));
+        String legacy = patch("#version 120\nvoid main() { if (gl_FragCoord.x < 0.0) discard; gl_FragData[0] = vec4(1.0); }",
+                GlslPatcher.Stage.FRAGMENT);
+        assertTrue(GlslPatcher.injectAlphaTest(legacy).contains("aetherion_FragData[0].a < aetherion_alphaTest"));
     }
 
     @Test

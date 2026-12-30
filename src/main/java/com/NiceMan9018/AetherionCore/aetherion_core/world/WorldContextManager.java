@@ -748,6 +748,8 @@ public final class WorldContextManager implements ViewportRegistry {
         private PortalShape.Rect opening;
         private boolean shown = true;
         private long shownSince = System.nanoTime();
+        private float reveal = 1.0F;
+        private int glow;
 
         private Handle(RenderWorldContext context, ViewportDescriptor descriptor) {
             this.context = context;
@@ -780,6 +782,31 @@ public final class WorldContextManager implements ViewportRegistry {
             }
             this.opening = opening;
             this.shown = shown;
+        }
+
+        @Override
+        public void reveal(float open) {
+            reveal = net.minecraft.util.Mth.clamp(open, 0.0F, 1.0F);
+        }
+
+        /** 1 while the camera is through the portal: there is no edge to see then. */
+        float reveal() {
+            return descriptor.shape() instanceof PortalShape.Around ? 1.0F : reveal;
+        }
+
+        @Override
+        public boolean isBuilt() {
+            var renderer = context.portalRenderer();
+            return open && renderer != null && renderer.terrain() != null && renderer.terrain().unbuiltVisible() == 0;
+        }
+
+        @Override
+        public void glow(int rgb) {
+            glow = rgb;
+        }
+
+        int glow() {
+            return glow;
         }
 
         PortalShape.Rect opening() {

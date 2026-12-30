@@ -9,6 +9,7 @@ import com.NiceMan9018.AetherionCore.aetherion_core.shader.geometry.RenderPhase;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.FramebufferBinding;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.ProgramWarmup;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.uniform.UniformValues;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.ProgramManager;
@@ -138,6 +139,8 @@ final class NativePipeline implements AutoCloseable {
                     pictures.addAll(program.outputs());
                 }
             });
+            planAhead();
+            prepareNext(); // compiled by another thread, if there is one, while this one makes the passes
             for (PackManifest.Pass pass : manifest.passes()) {
                 boolean portals = PackManifest.PORTALS.equals(pass.condition());
                 if (portals || PackManifest.holds(pass.condition(), pack.defines(), "pass " + pass.name())) {
@@ -157,7 +160,6 @@ final class NativePipeline implements AutoCloseable {
         }
         readsSolidDepth = Stream.concat(manifest.geometry().values().stream().map(PackManifest.Geometry::inputs),
                 manifest.passes().stream().map(PackManifest.Pass::inputs)).anyMatch(inputs -> inputs.contains(PackManifest.SOLID_DEPTH));
-        planAhead();
     }
 
     // ---- programs -------------------------------------------------------------------------------
@@ -202,6 +204,10 @@ final class NativePipeline implements AutoCloseable {
             Step.FORWARD, List.of(DrawKind.TRANSLUCENT_TERRAIN, DrawKind.WEATHER, DrawKind.PARTICLE, DrawKind.ENTITY, DrawKind.GLINT));
 
     private void planAhead() {
+        // Water first: it is the largest, and the second frame may need it already. Intel's driver took 1.7 s for it.
+        if (declared(pack, Step.FORWARD, DrawKind.TRANSLUCENT_TERRAIN) != null) {
+            ahead.add(new GeometryKey(Step.FORWARD, DrawKind.TRANSLUCENT_TERRAIN, null, TerrainLayer.TRANSLUCENT.alphaCutoff));
+        }
         for (Step when : List.of(Step.OPAQUE, Step.SHADOW, Step.FORWARD)) {
             for (DrawKind kind : when == Step.SHADOW && !hasShadows() ? List.<DrawKind>of() : USUAL.get(when)) {
                 if (declared(pack, when, kind) == null) {
@@ -256,8 +262,13 @@ final class NativePipeline implements AutoCloseable {
         }
         int program = 0;
         if (underWay != null && key.equals(ahead.iterator().next())) {
+            long start = System.nanoTime();
             program = ProgramWarmup.take(underWay);
             underWay = null;
+            long waited = (System.nanoTime() - start) / 1_000_000L;
+            if (waited >= 100L) {
+                LOGGER.info("{}: waited {} ms for the program of {}", pack.name(), waited, key);
+            }
         } else if (ahead.isEmpty()) {
             missed++;
             LOGGER.info("{}: {} was not made ahead", pack.name(), key);
@@ -407,6 +418,10 @@ final class NativePipeline implements AutoCloseable {
             GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._viewport(0, 0, width, height);
         }
+    }
+
+    boolean namesMobs() {
+        return step != Step.SHADOW && !pack.manifest().mobs().isEmpty();
     }
 
     /** Whether a target holds whole numbers instead of a colour. */
@@ -575,7 +590,9 @@ final class NativePipeline implements AutoCloseable {
         String outerStage = StageProfiler.currentStage();
         StageProfiler.stage(view.behindPortal() ? "portal shadow maps" : "shadow maps");
         try {
-            view.shadows.draw(terrain, camera, partialTick, this);
+            // Behind a portal both worlds' light is mixed on this side too, so nothing is left out there.
+            view.shadows.draw(terrain, camera, partialTick, this,
+                    view.behindPortal() || !PackPipelines.shadowViewCulling ? null : values);
         } finally {
             step = Step.OPAQUE;
             if (outerStage != null) {
@@ -791,11 +808,12 @@ final class NativePipeline implements AutoCloseable {
             cut(targetWidth, targetHeight);
         }
         ProgramManager.glUseProgram(screenPass.program);
-        GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+        boolean tiles = pass.stage() == PackManifest.Stage.SETUP;
+        drawOver(targetWidth, targetHeight, tiles);
         for (int layer = 1; layer < textures.layers(first); layer++) {
             GlStateManager._glBindFramebuffer(GL30C.GL_FRAMEBUFFER, textures.framebuffer(pass.outputs(), 0, false, layer));
             GL20C.glUniform1i(screenPass.layerAt, layer);
-            GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+            drawOver(targetWidth, targetHeight, tiles);
         }
         textures.makeMips(pass.outputs());
         if (part) {
@@ -807,6 +825,27 @@ final class NativePipeline implements AutoCloseable {
         if (blend) {
             GlStateManager._disableBlend();
         }
+    }
+
+    private static final int TILE = 128;
+
+    /**
+     * Draws over the whole target. Tables made once may take a slow graphics card seconds, and Windows restarts a driver
+     * that is busy with one thing for two: those are drawn in tiles, each finished before the next is started.
+     */
+    private static void drawOver(int width, int height, boolean tiles) {
+        if (!tiles) {
+            GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+            return;
+        }
+        for (int y = 0; y < height; y += TILE) {
+            for (int x = 0; x < width; x += TILE) {
+                RenderSystem.enableScissor(x, y, Math.min(TILE, width - x), Math.min(TILE, height - y));
+                GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
+                GL11C.glFinish();
+            }
+        }
+        RenderSystem.disableScissor();
     }
 
     /** Self-test: per target, how many of its values are no numbers. */

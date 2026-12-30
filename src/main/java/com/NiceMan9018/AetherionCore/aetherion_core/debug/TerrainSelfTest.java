@@ -4,6 +4,7 @@ import com.NiceMan9018.AetherionCore.aetherion_core.AetherionConfig;
 import com.NiceMan9018.AetherionCore.aetherion_core.Aetherion_core;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
 import com.NiceMan9018.AetherionCore.aetherion_core.core.GlCapabilities;
+import com.NiceMan9018.AetherionCore.aetherion_core.gpu.draw.DrawMethod;
 import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +37,7 @@ final class TerrainSelfTest {
 
     private enum Mode { MODERN, COMPAT, VANILLA }
 
-    private enum Step { SETUP, SETTLE, OCCLUSION_OFF, ENTITY_CULL, LEAF_CULL, UPLOADS, TRANSLUCENT, OPTIONS, BLINDNESS, MEASURE, ROTATE, NEXT }
+    private enum Step { SETUP, SETTLE, OCCLUSION_OFF, ENTITY_CULL, SIGHT, ROOM, LEAF_CULL, UPLOADS, TRANSLUCENT, OPTIONS, BLINDNESS, MEASURE, ROTATE, NEXT }
 
     private final BiConsumer<String, Boolean> check;
     private final List<Mode> modes = new ArrayList<>();
@@ -78,7 +79,7 @@ final class TerrainSelfTest {
 
     TerrainSelfTest(BiConsumer<String, Boolean> check) {
         this.check = check;
-        if (GL.getCapabilities().OpenGL45) {
+        if (GL.getCapabilities().OpenGL45 && com.NiceMan9018.AetherionCore.aetherion_core.core.MappedMemory.works()) {
             modes.add(Mode.MODERN);
         }
         modes.add(Mode.COMPAT);
@@ -183,6 +184,16 @@ final class TerrainSelfTest {
             }
             case ENTITY_CULL -> {
                 if (entityCulling(minecraft)) {
+                    next(Step.SIGHT);
+                }
+            }
+            case SIGHT -> {
+                if (sightCulling(minecraft)) {
+                    next(Step.ROOM);
+                }
+            }
+            case ROOM -> {
+                if (closedRoom(minecraft)) {
                     next(Step.LEAF_CULL);
                 }
             }
@@ -349,6 +360,143 @@ final class TerrainSelfTest {
         return false;
     }
 
+    private int reachableOutside;
+    private int reachableInRoom;
+
+    /**
+     * The search from the camera's own space: in a closed stone room only the sections around the camera are reached; a hole
+     * in its wall lets the search out again at once, and without the room it reaches what it did before. Returns true when done.
+     */
+    private boolean closedRoom(Minecraft minecraft) {
+        TerrainRenderer terrain = TerrainRenderer.primary();
+        net.minecraft.server.MinecraftServer server = minecraft.getSingleplayerServer();
+        if (server == null) {
+            return true;
+        }
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension = minecraft.level.dimension();
+        net.minecraft.core.BlockPos feet = net.minecraft.core.BlockPos.containing(pinnedPos);
+        if (ticks == 1) {
+            reachableOutside = terrain.stats.reachable;
+            sightBlocks.clear();
+            server.submit(() -> {
+                net.minecraft.server.level.ServerLevel level = server.getLevel(dimension);
+                for (net.minecraft.core.BlockPos at : net.minecraft.core.BlockPos.betweenClosed(feet.offset(-3, -1, -3), feet.offset(3, 4, 3))) {
+                    net.minecraft.core.BlockPos pos = at.immutable(), from = pos.subtract(feet);
+                    boolean wall = Math.abs(from.getX()) == 3 || Math.abs(from.getZ()) == 3 || from.getY() == -1 || from.getY() == 4;
+                    sightBlocks.put(pos, level.getBlockState(pos));
+                    level.setBlock(pos, (wall ? net.minecraft.world.level.block.Blocks.STONE : net.minecraft.world.level.block.Blocks.AIR).defaultBlockState(), 18);
+                }
+            }).join();
+        } else if (ticks == 40) {
+            reachableInRoom = terrain.stats.reachable;
+            TerrainRenderer.cameraSpace = false;
+        } else if (ticks == 45) {
+            check.accept(String.format(Locale.ROOT, "closed room: only the sections around the camera are reached (%d; %d outside, %d through the walls as before)",
+                    reachableInRoom, reachableOutside, terrain.stats.reachable), reachableInRoom <= 27 && terrain.stats.reachable > reachableInRoom);
+            TerrainRenderer.cameraSpace = true;
+        } else if (ticks == 50) {
+            check.accept("closed room: closed again with it on (" + terrain.stats.reachable + ")", terrain.stats.reachable <= 27);
+            server.submit(() -> {
+                server.getLevel(dimension).setBlock(feet.offset(3, 1, 0), net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState(), 18);
+                server.getLevel(dimension).setBlock(feet.offset(0, 4, 0), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 18);
+            }).join();
+        } else if (ticks == 70) {
+            check.accept("closed room: a hole in the ceiling lets the search out (" + terrain.stats.reachable + ")", terrain.stats.reachable > 27);
+            server.submit(() -> sightBlocks.forEach((pos, state) -> server.getLevel(dimension).setBlock(pos, state, 18))).join();
+        } else if (ticks == 110) {
+            int now = terrain.stats.reachable;
+            check.accept("closed room: without it the search reaches what it did before (" + now + " of " + reachableOutside + ")",
+                    Math.abs(now - reachableOutside) <= Math.max(20, reachableOutside / 50));
+            return true;
+        }
+        return false;
+    }
+
+    private final java.util.Map<net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState> sightBlocks = new java.util.LinkedHashMap<>();
+    private int blocksHiddenByWall;
+
+    /**
+     * Sight lines: a wall a few blocks ahead hides the pig and the chest behind it, not the pig before it, though all are
+     * in sections in view. Without the wall, or with the setting off, they are drawn. Returns true when done.
+     */
+    private boolean sightCulling(Minecraft minecraft) {
+        TerrainRenderer terrain = TerrainRenderer.primary();
+        net.minecraft.server.MinecraftServer server = minecraft.getSingleplayerServer();
+        if (server == null) {
+            return true;
+        }
+        net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension = minecraft.level.dimension();
+        double yaw = Math.toRadians(pinnedYaw);
+        Vec3 ahead = new Vec3(-Math.sin(yaw), 0.0, Math.cos(yaw));
+        Vec3 side = new Vec3(ahead.z, 0.0, -ahead.x);
+        net.minecraft.core.BlockPos feet = net.minecraft.core.BlockPos.containing(pinnedPos);
+        net.minecraft.world.entity.Entity hidden = clientEntity(minecraft, hiddenPig);
+        net.minecraft.world.entity.Entity shown = clientEntity(minecraft, shownPig);
+        if (ticks == 1) {
+            sightBlocks.clear();
+            server.submit(() -> {
+                net.minecraft.server.level.ServerLevel level = server.getLevel(dimension);
+                for (net.minecraft.core.BlockPos at : net.minecraft.core.BlockPos.betweenClosed(feet.offset(-16, -5, -16), feet.offset(16, 8, 16))) {
+                    Vec3 from = Vec3.atCenterOf(at).subtract(pinnedPos);
+                    double far = from.dot(ahead), across = Math.abs(from.dot(side));
+                    boolean wall = far >= 4.0 && far < 5.6 && across < 10.0;
+                    boolean room = far > 1.0 && far < 11.0 && across < 3.0 && at.getY() >= feet.getY() && at.getY() < feet.getY() + 4;
+                    if (wall || room) {
+                        net.minecraft.core.BlockPos pos = at.immutable();
+                        sightBlocks.put(pos, level.getBlockState(pos));
+                        level.setBlock(pos, (wall ? net.minecraft.world.level.block.Blocks.STONE : net.minecraft.world.level.block.Blocks.AIR).defaultBlockState(), 18);
+                    }
+                }
+                net.minecraft.core.BlockPos chest = net.minecraft.core.BlockPos.containing(pinnedPos.add(ahead.scale(9.0)).add(side));
+                level.setBlock(chest, net.minecraft.world.level.block.Blocks.CHEST.defaultBlockState(), 18);
+                Vec3 behind = pinnedPos.add(ahead.scale(8.0)).subtract(side);
+                Vec3 before = pinnedPos.add(ahead.scale(2.8));
+                hiddenPig = spawnPig(level, behind.x, behind.y, behind.z);
+                shownPig = spawnPig(level, before.x, before.y, before.z);
+            }).join();
+        } else if (ticks == 60) {
+            check.accept("sight lines: both test pigs reached the client", hidden != null && shown != null);
+            blocksHiddenByWall = terrain.stats.blockEntitiesBehindWalls;
+            check.accept(String.format(Locale.ROOT, "sight lines: pig behind the wall skipped, pig before it drawn (%d entities, %d blocks behind walls)",
+                            terrain.stats.entitiesBehindWalls, blocksHiddenByWall),
+                    hidden != null && shown != null && terrain.behindWallsIds.contains(hidden.getId()) && !terrain.behindWallsIds.contains(shown.getId())
+                            && !terrain.occludedEntityIds.contains(hidden.getId()));
+            check.accept("sight lines: chest behind the wall skipped", blocksHiddenByWall >= 1);
+            AetherionConfig.sightCulling = false;
+        } else if (ticks == 65) {
+            check.accept("sight lines: with the setting off nothing is skipped", terrain.stats.entitiesBehindWalls == 0 && terrain.stats.blockEntitiesBehindWalls == 0);
+            AetherionConfig.sightCulling = true;
+        } else if (ticks == 80) {
+            check.accept("sight lines: skipped again with the setting on", hidden != null && terrain.behindWallsIds.contains(hidden.getId()));
+            server.submit(() -> {
+                net.minecraft.server.level.ServerLevel level = server.getLevel(dimension);
+                sightBlocks.forEach((pos, state) -> {
+                    if (level.getBlockState(pos).is(net.minecraft.world.level.block.Blocks.STONE)) {
+                        level.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 18);
+                    }
+                });
+            }).join();
+        } else if (ticks == 110) {
+            check.accept(String.format(Locale.ROOT, "sight lines: without the wall pig and chest are drawn (%d blocks behind walls, %d before)",
+                            terrain.stats.blockEntitiesBehindWalls, blocksHiddenByWall),
+                    hidden != null && !terrain.behindWallsIds.contains(hidden.getId()) && terrain.stats.blockEntitiesBehindWalls < blocksHiddenByWall);
+            java.util.UUID a = hiddenPig, b = shownPig;
+            server.submit(() -> {
+                net.minecraft.server.level.ServerLevel level = server.getLevel(dimension);
+                for (java.util.UUID id : new java.util.UUID[] {a, b}) {
+                    net.minecraft.world.entity.Entity pig = id == null ? null : level.getEntity(id);
+                    if (pig != null) {
+                        pig.discard();
+                    }
+                }
+                sightBlocks.forEach((pos, state) -> level.setBlock(pos, state, 18));
+            }).join();
+        } else if (ticks >= 140) {
+            return true;
+        }
+        return false;
+    }
+
     /** A built section along rays 15–30° below the view, 24–64 blocks out, that the occlusion search did not reach. */
     @javax.annotation.Nullable
     private net.minecraft.core.SectionPos findHiddenSection(Minecraft minecraft, TerrainRenderer terrain) {
@@ -492,6 +640,13 @@ final class TerrainSelfTest {
         TerrainRenderer.Stats s = terrain.stats;
         GlCapabilities.Tier expected = mode == Mode.MODERN ? GlCapabilities.Tier.MODERN : GlCapabilities.Tier.COMPAT;
         check.accept(mode + ": backend tier " + terrain.tier(), terrain.tier() == expected);
+        if (mode == Mode.MODERN) {
+            String asked = System.getProperty("aetherion.drawMethod", "");
+            long indirect = DrawMethod.indirectDraws;
+            check.accept(mode + ": draw method" + (asked.isEmpty() ? "" : " with '" + asked + "'") + " (" + indirect + " indirect, "
+                    + DrawMethod.directDraws + " direct draws)", DrawMethod.direct() ? DrawMethod.directDraws > 0 && indirect <= 1
+                    : asked.isEmpty() && indirect > 0);
+        }
         check.accept(mode + ": sections visible (" + s.visible + " of " + s.known + ")", s.visible > 0);
         check.accept(mode + ": geometry uploaded (" + terrain.arenaUsedBytes() / 1024 + " KiB)", terrain.arenaUsedBytes() > 0);
         check.accept(mode + ": quads drawn (" + s.quadsDrawn + ")", s.quadsDrawn > 0);

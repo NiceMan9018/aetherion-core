@@ -97,6 +97,8 @@ final class SceneProfile {
     private int idleTicks;
     private long framesAtStart;
     private long nanosAtStart;
+    private long facesLeftOut;
+    private long facesKept;
 
     // The blocks the scene replaced (server thread writes them once, before the scene is used).
     private final Map<BlockPos, BlockState> savedStates = new HashMap<>();
@@ -113,7 +115,55 @@ final class SceneProfile {
     private boolean savedHideGui;
     private boolean savedPause;
 
+    /**
+     * {@code -PsceneSight=wall|open}: sight line culling off and on, twice each, with more mobs, behind a wall that hides all
+     * of it or in the open, where it can only cost. No method samples.
+     */
+    private static final String SIGHT = System.getProperty("aetherion.sceneSight", "");
+    private final boolean savedSight = AetherionConfig.sightCulling;
+
+    private static void setSight(Path path) {
+        if (!SIGHT.isEmpty()) {
+            AetherionConfig.sightCulling = path.name().startsWith("sight-on");
+        }
+    }
+
+    /**
+     * {@code -PsceneRoom=frames|paintings|signs|f3}: one room of the user's laptop test of 2026-12-30 (100 item frames of which 40
+     * hold maps and 40 items, 30 paintings, or 30 signs, on a wall 13 blocks away), wall decoration culling off and on twice each.
+     * {@code f3}: the frames, with the F3 screen closed and open instead.
+     */
+    private static final String ROOM = System.getProperty("aetherion.sceneRoom", "");
+    private static final boolean SAVED_DECORATIONS = AetherionConfig.decorationCulling;
+
+    private static void setRoom(Path path) {
+        if (ROOM.isEmpty()) {
+            return;
+        }
+        boolean on = path.name().startsWith("room-on");
+        AetherionConfig.decorationCulling = AetherionConfig.mapAtlas = on || ROOM.equals("f3");
+        if (ROOM.equals("f3")) {
+            Minecraft minecraft = Minecraft.getInstance();
+            minecraft.options.hideGui = false;
+            if (minecraft.getDebugOverlay().showDebugScreen() != on) {
+                minecraft.getDebugOverlay().toggleOverlay();
+            }
+        }
+    }
+
     SceneProfile(String pack) {
+        if (!ROOM.isEmpty()) {
+            for (String name : new String[] {"room-off", "room-on", "room-off#2", "room-on#2"}) {
+                paths.add(new Path(name, true, pack.isBlank() ? null : pack, true));
+            }
+            return;
+        }
+        if (!SIGHT.isEmpty()) {
+            for (String name : new String[] {"sight-off", "sight-on", "sight-off#2", "sight-on#2"}) {
+                paths.add(new Path(name, true, pack.isBlank() ? null : pack, true));
+            }
+            return;
+        }
         paths.add(new Path("vanilla", false, null, false));
         paths.add(new Path("aetherion", true, null, true));
         if (!pack.isBlank()) {
@@ -198,6 +248,8 @@ final class SceneProfile {
                 }
             }
             case CONFIGURE -> {
+                setSight(path);
+                setRoom(path);
                 AetherionConfig.terrainRenderer = path.aetherion();
                 AetherionConfig.streamedUploads = path.fast();
                 AetherionConfig.fastQuadWriting = path.fast();
@@ -228,6 +280,8 @@ final class SceneProfile {
                 idleTicks = idle ? idleTicks + 1 : 0;
                 if (ticks >= 60 && idleTicks >= 40 || ticks > SETTLE_TIMEOUT_TICKS) {
                     // Again: selecting a pack saves the config file, and its reload resets every option from the file.
+                    setSight(path);
+                    setRoom(path);
                     AetherionConfig.terrainRenderer = path.aetherion();
                     AetherionConfig.streamedUploads = path.fast();
                     AetherionConfig.fastQuadWriting = path.fast();
@@ -244,6 +298,8 @@ final class SceneProfile {
                     StageProfiler.enabled = true;
                     measuring = true;
                     framesAtStart = frames;
+                    facesLeftOut = com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut;
+                    facesKept = com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept;
                     nanosAtStart = System.nanoTime();
                     next(Step.MEASURE);
                 }
@@ -272,10 +328,26 @@ final class SceneProfile {
                     LOGGER.info("[Aetherion scene] {}: shadow pass entity draws {}, sections left out for the view {} (last frame)",
                             path.name(), com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines.shadowEntityDraws(),
                             com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines.shadowViewCulled());
+                    if (!ROOM.isEmpty()) {
+                        LOGGER.info("[Aetherion scene] {}: faces a frame: {} left out, {} kept", path.name(),
+                                (com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut - facesLeftOut) / measured,
+                                (com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept - facesKept) / measured);
+                    }
+                    if (!SIGHT.isEmpty() && TerrainRenderer.primary() != null) {
+                        LOGGER.info("[Aetherion scene] {} {}: behind walls {} entities, {} blocks", SIGHT, path.name(),
+                                TerrainRenderer.primary().stats.entitiesBehindWalls, TerrainRenderer.primary().stats.blockEntitiesBehindWalls);
+                    }
                     // What was measured, to compare the paths by eye (screenshots/scene-<path>.png).
                     net.minecraft.client.Screenshot.grab(minecraft.gameDirectory, "scene-" + path.name() + ".png",
                             minecraft.getMainRenderTarget(), message -> {
                             });
+                    if (!SIGHT.isEmpty() || !ROOM.isEmpty() && path.name().endsWith("#2")) {
+                        if (path.pack() != null) {
+                            ShaderPackManager.disable();
+                        }
+                        next(Step.NEXT);
+                        return false;
+                    }
                     // Method samples in a separate window, so JFR's own cost is not in the timings above.
                     sampler = new CpuSamples();
                     sampler.start();
@@ -385,6 +457,10 @@ final class SceneProfile {
                     }
                 }
             }
+            if (!ROOM.isEmpty()) {
+                buildRoom(server, flags);
+                return;
+            }
             CommandSourceStack source = server.createCommandSourceStack().withLevel(level).withPermission(4).withSuppressedOutput();
             String facing = facingCamera.getSerializedName();
             int rotation = facingCamera.get2DDataValue() * 4;
@@ -405,11 +481,11 @@ final class SceneProfile {
                         at(11, l, 0), rotation, colours[(l + 10) / 2 % colours.length]);
             }
             int index = 0;
-            for (int row = 0; row < 2; row++) {
+            for (int row = 0; row < (SIGHT.isEmpty() ? 2 : 8); row++) {
                 for (int l = -11; l <= 11; l += 2) {
                     String mob = mobs[index++ % mobs.length];
                     command(server, source, "summon minecraft:%s %s {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"%s\"],Rotation:[%.1ff,0f]}",
-                            mob, center(at(13 + 2 * row, l, 0)), TAG, mobYaw);
+                            mob, center(at(13 + (SIGHT.isEmpty() ? 2 * row : row), l, 0)), TAG, mobYaw);
                 }
             }
             for (int l = -11; l <= 11; l += 2) {
@@ -424,12 +500,72 @@ final class SceneProfile {
                     level.setBlock(at(22, l, up), Blocks.STONE_BRICKS.defaultBlockState(), flags);
                 }
             }
+            if (SIGHT.equals("wall")) {
+                for (int l = -L_MAX; l <= L_MAX; l++) {
+                    for (int up = 0; up <= UP; up++) {
+                        level.setBlock(at(2, l, up), Blocks.STONE.defaultBlockState(), flags);
+                    }
+                }
+            }
             index = 0;
             for (int up = 1; up <= 3; up++) {
                 for (int l = -11; l <= 11; l += 2) {
                     BlockPos pos = at(21, l, up);
                     command(server, source, "summon minecraft:item_frame %d %d %d {Facing:%db,Fixed:1b,Tags:[\"%s\"],Item:{id:\"minecraft:%s\",count:1}}",
                             pos.getX(), pos.getY(), pos.getZ(), facingCamera.get3DDataValue(), TAG, items[index++ % items.length]);
+                }
+            }
+        }
+
+        private void buildRoom(MinecraftServer server, int flags) {
+            for (int l = -L_MAX; l <= L_MAX; l++) {
+                for (int up = 0; up <= UP; up++) {
+                    level.setBlock(at(14, l, up), Blocks.WHITE_CONCRETE.defaultBlockState(), flags);
+                }
+            }
+            CommandSourceStack source = server.createCommandSourceStack().withLevel(level).withPermission(4).withSuppressedOutput();
+            // Always noon, so that the pictures can be compared (put back in restore).
+            command(server, source, "gamerule doDaylightCycle false");
+            command(server, source, "time set 6000");
+            command(server, source, "weather clear");
+            if (ROOM.equals("signs")) {
+                for (int i = 0; i < 30; i++) {
+                    command(server, source, "setblock %s minecraft:oak_wall_sign[facing=%s]{front_text:{messages:['\"Sign %d\"','\"Aetherion\"','\"render test\"','\"line four\"']}}",
+                            at(13, i % 10 - 5, 1 + i / 10), facingCamera.getSerializedName(), i);
+                }
+            } else if (ROOM.equals("paintings")) {
+                String[] large = {"minecraft:match", "minecraft:bust", "minecraft:stage", "minecraft:void", "minecraft:skull_and_roses"};
+                String[] small = {"minecraft:kebab", "minecraft:aztec", "minecraft:alban", "minecraft:bomb", "minecraft:plant"};
+                for (int i = 0; i < 30; i++) {
+                    boolean big = i % 2 == 0;
+                    BlockPos pos = at(13, -12 + i % 10 / 2 * 5 + (big ? 0 : 2), i / 10 * 2);
+                    command(server, source, "summon minecraft:painting %s {facing:%db,variant:\"%s\",Tags:[\"%s\"]}", pos,
+                            facingCamera.get2DDataValue(), (big ? large : small)[i / 2 % 5], TAG);
+                }
+            } else {
+                net.minecraft.world.item.Item[] items = {net.minecraft.world.item.Items.DIAMOND_SWORD, net.minecraft.world.item.Items.GOLDEN_APPLE,
+                        net.minecraft.world.item.Items.EMERALD, net.minecraft.world.item.Items.BOW, net.minecraft.world.item.Items.STONE_PICKAXE};
+                for (int i = 0; i < 100; i++) {
+                    net.minecraft.world.entity.decoration.ItemFrame frame = new net.minecraft.world.entity.decoration.ItemFrame(level,
+                            at(13, i % 20 - 10, i / 20), facingCamera);
+                    frame.addTag(TAG);
+                    if (i % 5 < 2) {
+                        // The same ids every time: they are saved with the world.
+                        net.minecraft.world.level.saveddata.maps.MapId id = new net.minecraft.world.level.saveddata.maps.MapId(9000 + i);
+                        var map = net.minecraft.world.level.saveddata.maps.MapItemSavedData.createFresh(at(13, i % 20 - 10, 0).getX(), at(13, 0, 0).getZ(), (byte) 0, true, false, level.dimension());
+                        for (int x = 0; x < 128; x++) {
+                            for (int z = 0; z < 128; z++) {
+                                map.setColor(x, z, (byte) (4 + ((x - 64) * (x - 64) + (z - 64) * (z - 64)) / (97 + i) % 200));
+                            }
+                        }
+                        level.setMapData(id, map);
+                        net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FILLED_MAP);
+                        stack.set(net.minecraft.core.component.DataComponents.MAP_ID, id);
+                        frame.setItem(stack, false);
+                    } else if (i % 5 < 4) {
+                        frame.setItem(new net.minecraft.world.item.ItemStack(items[i / 5 % items.length]), false);
+                    }
+                    level.addFreshEntity(frame);
                 }
             }
         }
@@ -471,6 +607,11 @@ final class SceneProfile {
     }
 
     private void restore(Minecraft minecraft) {
+        AetherionConfig.sightCulling = savedSight;
+        AetherionConfig.decorationCulling = AetherionConfig.mapAtlas = SAVED_DECORATIONS;
+        if (ROOM.equals("f3") && minecraft.getDebugOverlay().showDebugScreen()) {
+            minecraft.getDebugOverlay().toggleOverlay();
+        }
         pinnedPos = null;
         StageProfiler.enabled = false;
         AetherionConfig.terrainRenderer = savedTerrain;
@@ -496,6 +637,9 @@ final class SceneProfile {
                     player.teleportTo(level, startPos.x, startPos.y, startPos.z, player.getYRot(), player.getXRot());
                 }
                 player.fallDistance = 0.0F;
+                if (!ROOM.isEmpty()) {
+                    level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DAYLIGHT).set(true, server);
+                }
                 player.getAbilities().invulnerable = savedInvulnerable;
                 player.onUpdateAbilities();
                 int removed = 0;

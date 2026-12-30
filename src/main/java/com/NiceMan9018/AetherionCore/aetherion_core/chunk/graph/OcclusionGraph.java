@@ -32,6 +32,8 @@ public final class OcclusionGraph {
     /** The section of each queued cell. */
     private RenderSection[] found = new RenderSection[0];
     private SectionSource sections;
+    /** What the camera can reach around it; set by the caller before {@link #begin}, cleared where it does not apply. */
+    public final CameraSpace space = new CameraSpace();
     private int currentStamp;
 
     // The search under way: queue cells from head to tail are still to be looked at.
@@ -121,7 +123,12 @@ public final class OcclusionGraph {
             // a section's edge or corner, where sightlines into a neighbour need not cross the faces the
             // coarse face-to-face test models, and a foreground section must never drop out (2026-12-17).
             boolean nearCamera = cameraY == startY && Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && Math.abs(y - startY) <= 1;
-            if (nearCamera || !useOcclusion || section == null || !section.built) {
+            if (nearCamera && useOcclusion && space.valid()) {
+                // On to another of these always; out of them only where the camera's own space goes.
+                int out = space.exits(dx, y - startY, dz);
+                exits = (dx == 1 ? 0 : 1 << EAST) | (dx == -1 ? 0 : 1 << WEST) | (dz == 1 ? 0 : 1 << SOUTH) | (dz == -1 ? 0 : 1 << NORTH)
+                        | (y - startY == 1 ? 0 : 1 << UP) | (y - startY == -1 ? 0 : 1 << DOWN) | out;
+            } else if (nearCamera || !useOcclusion || section == null || !section.built) {
                 exits = ALL_FACES;
             } else {
                 exits = exitFaces(section.visibility, incoming[cell] & ALL_FACES);

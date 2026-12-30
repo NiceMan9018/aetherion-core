@@ -238,11 +238,29 @@ final class PackCompare {
         yaw = startYaw;
     }
 
+    /** Holds the camera there, for {@link PackZoo}. */
+    static void pin(Vec3 feet, float yaw, float pitch) {
+        PackCompare.yaw = yaw;
+        PackCompare.pitch = pitch;
+        place = feet;
+    }
+
+    /** The time of day in every frame, or -1: the server's comes in once a second, between two ticks. */
+    static long heldTime = -1L;
+
+    static void release() {
+        place = null;
+        heldTime = -1L;
+    }
+
     @SubscribeEvent
     static void onFramePre(RenderFrameEvent.Pre event) {
         LocalPlayer player = Minecraft.getInstance().player;
         if (place == null || player == null) {
             return;
+        }
+        if (heldTime >= 0L) {
+            Minecraft.getInstance().level.setDayTime(heldTime);
         }
         if (motion == Setup.CROWD) {
             Vec3 forward = Vec3.directionFromRotation(0.0F, yaw);
@@ -330,6 +348,7 @@ final class PackCompare {
                 boolean ready = running && terrain != null && terrain.isIdle() && terrain.pendingBuilds() == 0 && terrain.stats.builtTotal > 0;
                 idle = ready ? idle + 1 : 0;
                 if (ticks > 60 && idle >= 30) {
+                    LOGGER.info("[Aetherion compare] LOADED {}: {}", name, terrain.loadingReport());
                     scene = 0;
                     next(Step.PLACE);
                 } else if (ticks > 1200) {
@@ -375,7 +394,7 @@ final class PackCompare {
                 minecraft.level.setRainLevel(at.setup == Setup.RAIN ? 1.0F : 0.0F);
                 boolean portal = at.setup.behindPortal() != null;
                 if (portal && ticks == 10) { // the player stands there by now
-                    DebugViewports.open(at.setup.behindPortal(), 8);
+                    DebugViewports.open(at.setup.behindPortal(), 8).glow(at.setup == Setup.PORTAL_END ? 0x38E0B8 : 0x9A3CFF);
                 }
                 TerrainRenderer terrain = TerrainRenderer.primary();
                 idle = terrain != null && terrain.isIdle() && terrain.pendingBuilds() == 0 && (!portal || DebugViewports.ready()) ? idle + 1 : 0;

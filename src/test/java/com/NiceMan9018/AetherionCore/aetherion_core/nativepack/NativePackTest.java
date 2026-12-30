@@ -25,14 +25,15 @@ class NativePackTest {
 
     private static final String SMALL = """
             {
-              "format": 1,
+              "format": 2,
               "name": "Small",
               "modes": {"plain": {"name": "Small Plain"}, "rich": {"name": "Small Rich", "defines": {"QUALITY": 3, "EXTRA": true}}},
               "options": {"QUALITY": {"values": [1, 2, 3], "default": 2}, "BLOOM": {"values": [true, false]}},
               "targets": {"scene": {"format": "RGBA16F"}, "old": {"format": "RGBA8", "keep": true},
                           "table": {"format": "RGBA16F", "size": [128, 64], "clear": [0, 0.5, 1, 1]}},
               "passes": [{"name": "finish", "stage": "finish", "fragment": "a.frag", "inputs": ["scene", "oldPrevious"], "outputs": ["screen"], "if": "BLOOM"}],
-              "materials": {"water": ["water", "#minecraft:ice"], "lamp": ["redstone_lamp[lit=true]", "mod:lamp[lit=true|dim, half=upper]"]}
+              "materials": {"water": ["water", "#minecraft:ice"], "lamp": ["redstone_lamp[lit=true]", "mod:lamp[lit=true|dim, half=upper]"]},
+              "mobs": {"crystal": ["end_crystal"], "fire": ["fireball", "mod:flame"]}
             }
             """;
 
@@ -59,6 +60,8 @@ class NativePackTest {
             IdMappings materials = pack.materials(problems::add);
             assertEquals(List.of(), problems);
             assertFalse(materials.entries().isEmpty());
+            assertFalse(pack.mobs(problems::add).entries().isEmpty());
+            assertEquals(List.of(), problems);
         }
     }
 
@@ -177,6 +180,10 @@ class NativePackTest {
         assertEquals(List.of(new IdMappings.Entry(1, "minecraft", "water", Map.of()),
                 new IdMappings.Entry(2, "minecraft", "redstone_lamp", Map.of("lit", Set.of("true"))),
                 new IdMappings.Entry(2, "mod", "lamp", Map.of("lit", Set.of("true", "dim"), "half", Set.of("upper")))), materials.entries());
+        assertEquals(List.of(new IdMappings.Entry(1, "minecraft", "end_crystal", Map.of()), new IdMappings.Entry(2, "minecraft", "fireball", Map.of()),
+                new IdMappings.Entry(2, "mod", "flame", Map.of())), pack.mobs(problem -> assertEquals("", problem)).entries());
+        assertEquals("2u", pack.defines().get("MOB_FIRE"));
+        assertEquals("2", pack.defines().get("MOB_NAMES"));
         assertNull(NativePack.blockEntry(1, "lamp[lit=true"));
         assertNull(NativePack.blockEntry(1, "lamp[lit]"));
         assertNull(NativePack.blockEntry(1, "mod:"));
@@ -186,7 +193,7 @@ class NativePackTest {
     @Test
     void mistakesAreReportedWithTheirPlace() {
         Map<String, String> wrong = Map.of(
-                SMALL.replace("\"format\": 1", "\"format\": 2"), "format 2",
+                SMALL.replace("\"format\": 2", "\"format\": 0"), "format 0 does not exist",
                 SMALL.replace("\"scene\", \"oldPrevious\"", "\"sceen\""), "pass finish: inputs: there is no sceen",
                 SMALL.replace("\"scene\", \"oldPrevious\"", "\"scenePrevious\""), "there is no scenePrevious",
                 SMALL.replace("[\"screen\"]", "[\"scene\"]"), "pass finish reads scene while drawing into it",
@@ -337,6 +344,18 @@ class NativePackTest {
 
     @Test
     void unknownKeysAreOnlyWarnings() throws IOException {
-        assertEquals(1, load(SMALL.replace("\"format\": 1,", "\"format\": 1, \"shadow\": {},"), "Small", Map.of()).warnings().size());
+        assertEquals(1, load(SMALL.replace("\"format\": 2,", "\"format\": 2, \"shadow\": {},"), "Small", Map.of()).warnings().size());
+    }
+
+    /** What a later version adds may be anywhere in the file: only its number is read. */
+    @Test
+    void aPackForALaterVersionSaysSo() throws IOException {
+        String later = "\"format\": " + (PackManifest.FORMAT + 1);
+        assertTrue(PackManifest.NewerFormat.isCause(assertThrows(IOException.class, () -> load("{" + later + ", \"modes\": 7}", "Small", Map.of()))));
+        assertTrue(PackManifest.NewerFormat.isCause(assertThrows(IOException.class, () -> load(SMALL.replace("\"format\": 2", later), "Small", Map.of()))));
+        // Packs from before still load; one that names mobs without saying which version it needs is told.
+        List<String> warnings = load(SMALL.replace("\"format\": 2", "\"format\": 1"), "Small", Map.of()).warnings();
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("mobs need format 2"));
     }
 }

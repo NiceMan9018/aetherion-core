@@ -23,6 +23,9 @@ public final class MeshResult {
     public int largestGroupQuads;
     public long visibility = RenderSection.ALL_VISIBLE;
 
+    /** Its full opaque blocks for sight lines, see {@code SightGrid}; null when it has none. */
+    public long[] opaque;
+
     /** Translucent quads in build order with their region-local centers, for later re-sorting. */
     public long translucentData;
     public int translucentQuads;

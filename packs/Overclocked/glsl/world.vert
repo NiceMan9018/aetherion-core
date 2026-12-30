@@ -15,5 +15,8 @@ void main() {
     overlay = v.overlay;
     blockMaterial = v.material;
     emission = v.emission;
+#ifndef VERTEX_TERRAIN
+    mob = v.mob;
+#endif
     gl_Position = clipPosition(v);
 }

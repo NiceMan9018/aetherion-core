@@ -1,6 +1,7 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.nativepack;
 
 import com.NiceMan9018.AetherionCore.aetherion_core.Aetherion_core;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.geometry.DrawIds;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.FramebufferBinding;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackTargetShader;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PrelinkedProgram;
@@ -57,6 +58,8 @@ final class GeometryShader extends ShaderInstance implements PackTargetShader {
     private final int lineAt = at("aetherion_line");
     private final int alphaCutoffAt = at("aetherion_alphaCutoff");
     private final int handAt = at("aetherion_hand");
+    /** It is told which mob each vertex belongs to. */
+    final boolean readsMobs = GL20C.glGetAttribLocation(getId(), "aetherion_DrawIds") >= 0;
     private final Matrix4f modelView = new Matrix4f();
     private final Matrix4f projection = new Matrix4f();
     /** Of {@link #outputs}, as long as {@link #framebufferVersion} is the pipeline's. */
@@ -134,6 +137,9 @@ final class GeometryShader extends ShaderInstance implements PackTargetShader {
         }
         if (handAt >= 0) {
             GL20C.glUniform1i(handAt, pipeline.drawsHand() ? 1 : 0);
+        }
+        if (readsMobs) {
+            DrawIds.applyConstant();
         }
         if (outputs.size() > 1) {
             if (kind == DrawKind.GLOW) {

@@ -2,6 +2,7 @@ package com.NiceMan9018.AetherionCore.aetherion_core.nativepack;
 
 import com.NiceMan9018.AetherionCore.aetherion_core.api.viewport.PortalShape;
 import com.NiceMan9018.AetherionCore.aetherion_core.api.viewport.PortalTransform;
+import com.NiceMan9018.AetherionCore.aetherion_core.portal.PortalOpening;
 import com.NiceMan9018.AetherionCore.aetherion_core.world.RenderWorldContext;
 import com.NiceMan9018.AetherionCore.aetherion_core.world.WorldContextManager;
 import java.util.ArrayList;
@@ -19,10 +20,12 @@ import net.minecraft.world.phys.Vec3;
  * @param center   relative to the camera
  * @param right    unit vector along its width
  * @param strength 0 to 1
+ * @param glow     the colour it shines in, 0xRRGGBB, 0 for none
+ * @param edge     where the edge of the part that shows the other world is: {@link PortalOpening#edge}
  * @param here     the world the opening is looked at in
  * @param there    the one beyond
  */
-record Opening(Vec3 center, Vec3 right, Vec3 up, double width, double height, float strength, Side here, Side there) {
+record Opening(Vec3 center, Vec3 right, Vec3 up, double width, double height, float strength, int glow, float edge, Side here, Side there) {
     /** Farther from the camera than this its light is not worth asking for at every pixel. */
     private static final double FAR = 48.0;
 
@@ -52,11 +55,11 @@ record Opening(Vec3 center, Vec3 right, Vec3 up, double width, double height, fl
         List<Opening> openings = new ArrayList<>();
         for (RenderWorldContext context : WorldContextManager.get().secondaries()) {
             PortalShape.Rect rect = context.opening();
-            if (rect == null || context.exchange() <= 0.0F || rect.center().distanceToSqr(camera) > FAR * FAR || openings.size() == WorldView.MAX_PORTALS) {
+            if (rect == null || context.exchange() <= 0.0F && context.glow() == 0 || rect.center().distanceToSqr(camera) > FAR * FAR || openings.size() == WorldView.MAX_PORTALS) {
                 continue;
             }
             openings.add(new Opening(rect.center().subtract(camera), rect.right(), rect.up(), rect.width(), rect.height(), context.exchange(),
-                    Side.of(level, rect.center(), sunTilt, partialTick),
+                    context.glow(), PortalOpening.edge(context.reveal()), Side.of(level, rect.center(), sunTilt, partialTick),
                     Side.of(context.level(), context.steeringDescriptor().transform().applyToPosition(rect.center()), sunTilt, partialTick)));
         }
         return openings;
@@ -70,7 +73,7 @@ record Opening(Vec3 center, Vec3 right, Vec3 up, double width, double height, fl
                 PortalTransform transform = context.steeringDescriptor().transform();
                 Vec3 center = transform.applyToPosition(rect.center());
                 return List.of(new Opening(center.subtract(camera), transform.applyToDirection(rect.right()), transform.applyToDirection(rect.up()),
-                        rect.width(), rect.height(), context.exchange(), Side.of(level, center, sunTilt, partialTick),
+                        rect.width(), rect.height(), context.exchange(), context.glow(), PortalOpening.edge(context.reveal()), Side.of(level, center, sunTilt, partialTick),
                         Side.of(home, rect.center(), sunTilt, partialTick)));
             }
         }

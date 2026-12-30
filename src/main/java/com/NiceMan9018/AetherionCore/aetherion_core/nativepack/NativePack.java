@@ -87,6 +87,13 @@ public record NativePack(String id, String name, PackManifest manifest, PackMani
         for (String material : manifest.materials().keySet()) {
             defines.put("MATERIAL_" + material.toUpperCase(java.util.Locale.ROOT), next++ + "u");
         }
+        if (!manifest.mobs().isEmpty()) {
+            defines.put("MOB_NAMES", Integer.toString(manifest.mobs().size()));
+            int mob = 1;
+            for (String name : manifest.mobs().keySet()) {
+                defines.put("MOB_" + name.toUpperCase(java.util.Locale.ROOT), mob++ + "u");
+            }
+        }
         PackManifest.Shadows shadows;
         try {
             shadows = manifest.shadows().with(defines);
@@ -148,6 +155,24 @@ public record NativePack(String id, String name, PackManifest manifest, PackMani
             }
         }
         return new IdMappings(List.copyOf(blocks), List.copyOf(tags), Map.of());
+    }
+
+    /** The names for mobs and other entities as entries with their types; ids count from 1 as in {@link #defines}. */
+    IdMappings mobs(java.util.function.Consumer<String> warn) {
+        List<IdMappings.Entry> types = new ArrayList<>();
+        int id = 0;
+        for (Map.Entry<String, List<String>> mob : manifest.mobs().entrySet()) {
+            id++;
+            for (String text : mob.getValue()) {
+                IdMappings.Entry entry = text.startsWith("#") ? null : blockEntry(id, text);
+                if (entry == null || !entry.properties().isEmpty()) {
+                    warn.accept("mob " + mob.getKey() + ": cannot read '" + text + "'");
+                } else {
+                    types.add(entry);
+                }
+            }
+        }
+        return new IdMappings(List.copyOf(types), List.of(), Map.of());
     }
 
     static IdMappings.Entry blockEntry(int id, String text) {

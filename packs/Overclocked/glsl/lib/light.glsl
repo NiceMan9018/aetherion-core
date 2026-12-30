@@ -111,6 +111,31 @@ vec3 throughOpenings(vec3 light, vec3 position, vec3 normal, float occluded) {
     return light;
 }
 
+// Portals shine in their own colour, on both of their sides alike. Their blocks give light too, and where none of that arrives
+// a wall is in between.
+vec3 portalGlow(vec3 position, vec3 normal, float blockLight) {
+    vec3 sum = vec3(0.0);
+#if PORTAL_GLOW
+    for (int i = 0; i < frame.openings; i++) {
+        vec3 color = frame.openingGlow[i].rgb;
+        vec3 from = position - frame.openingCenter[i].xyz;
+        if (dot(color, color) == 0.0 || dot(from, from) > 400.0) {
+            continue;
+        }
+        vec3 right = frame.openingRight[i].xyz;
+        vec3 up = frame.openingUp[i].xyz;
+        vec2 size = vec2(frame.openingCenter[i].w, frame.openingRight[i].w);
+        vec2 at = clamp(vec2(dot(from, right), dot(from, up)), -size, size);
+        vec3 way = from - right * at.x - up * at.y; // from the nearest place in the opening
+        float far = length(way);
+        float towards = mix(0.6, clamp(0.5 - 0.5 * dot(normal, way) / max(far, 1.0e-3), 0.0, 1.0), smoothstep(0.0, 0.5, far));
+        sum += toLinear(color) * (0.2 + 0.8 * towards) * (1.0 - smoothstep(4.0, 11.0, far)) / (1.0 + 0.35 * far * far);
+    }
+    sum *= float(PORTAL_GLOW) * 1.6 * smoothstep(0.05, 0.45, blockLight);
+#endif
+    return sum;
+}
+
 vec3 shade(Surface s) {
     vec3 toLight = frame.lightDirection;
     bool plant = isPlant(s.material);
@@ -162,6 +187,7 @@ vec3 shade(Surface s) {
 
     light += (leastLight(frame.dimension, frame.fogColor, s.normal) + 0.45 * frame.nightVision) * occluded;
     light = throughOpenings(light, s.position, s.normal, occluded);
+    light += portalGlow(s.position, s.normal, s.light.x) * mix(s.occlusion, 1.0, 0.35);
 
     if (soft || s.material == MATERIAL_GRASS) {
         s.albedo = foliage(s.albedo, s.material == MATERIAL_LEAVES ? 0.30 : s.material == MATERIAL_GRASS ? 0.15 : 0.08);
@@ -176,7 +202,7 @@ vec3 shade(Surface s) {
     if (s.emission > 0.0) {
         // What shines by itself is brightest where its texture is.
         float glow = brightness(s.albedo);
-        float share = s.material == MATERIAL_GLOW ? 1.0 : smoothstep(0.25, 0.75, glow);
+        float share = s.material >= MATERIAL_GLOW && s.material <= MATERIAL_BRIGHT || s.material == MATERIAL_ENTITY ? 1.0 : smoothstep(0.25, 0.75, glow);
         lit += s.albedo * s.emission * share * (0.8 + 2.2 * glow * s.emission) * (frame.dimension == 1 ? 1.7 : 1.0);
     }
     return lit;

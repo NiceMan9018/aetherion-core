@@ -21,6 +21,15 @@ final class CascadeTerrain {
     private final IntArrayList ranges = new IntArrayList();
     private final ObjectArrayList<RenderSection> picked = new ObjectArrayList<>();
     final ObjectArrayList<RenderSection> blockEntitySections = new ObjectArrayList<>();
+    /** What can cast a shadow into the picture; only for a map drawn every frame, as it changes with every turn. */
+    final ShadowViewCull view = new ShadowViewCull();
+
+    private boolean mayBeSeen(Vec3 camera, int x, int y, int z, int sizeX, int sizeY, int sizeZ) {
+        float minX = (float) (x - camera.x) - 1.0F;
+        float minY = (float) (y - camera.y) - 1.0F;
+        float minZ = (float) (z - camera.z) - 1.0F;
+        return view.mayShadowView(minX, minY, minZ, minX + sizeX + 2, minY + sizeY + 2, minZ + sizeZ + 2);
+    }
 
     int draw(TerrainGpu gpu, ObjectArrayList<RenderRegion> reachable, Vec3 camera, FrustumIntersection sides, Vector3f toLight,
              Matrix4f modelView, Matrix4f projection, TerrainGpu.CompactProgram solid, TerrainGpu.CompactProgram cutout) {
@@ -34,7 +43,8 @@ final class CascadeTerrain {
             int faces = facing(toLight);
             for (int r = 0, n = reachable.size(); r < n; r++) {
                 RenderRegion region = reachable.get(r);
-                if (!inside(sides, camera, region.originX(), region.originY(), region.originZ(), 128, 64, 128)) {
+                if (!inside(sides, camera, region.originX(), region.originY(), region.originZ(), 128, 64, 128)
+                        || !mayBeSeen(camera, region.originX(), region.originY(), region.originZ(), 128, 64, 128)) {
                     continue;
                 }
                 picked.clear();
@@ -43,7 +53,8 @@ final class CascadeTerrain {
                     RenderSection section = list.get(i);
                     boolean geometry = (section.layerMask & (SOLID | CUTOUT)) != 0;
                     if (section.removed || !geometry && section.blockEntities.isEmpty()
-                            || !inside(sides, camera, section.originX(), section.originY(), section.originZ(), 16, 16, 16)) {
+                            || !inside(sides, camera, section.originX(), section.originY(), section.originZ(), 16, 16, 16)
+                            || !mayBeSeen(camera, section.originX(), section.originY(), section.originZ(), 16, 16, 16)) {
                         continue;
                     }
                     if (geometry) {

@@ -356,6 +356,9 @@ final class PackSelfTest {
     }
 
     private int visibleBeforeFog;
+    private int fogQuiet;
+    /** The tick at which the fog check began, or -1 while the view settles. */
+    private int fogStart = -1;
 
     private enum Step { SETUP, WAIT_MESH, BASELINE, WAIT_PACK, VERIFY, OPT_MARK, OPT_PROFILE, OPT_RESET, LIST_REFRESH, RELOAD_WAIT, PACK_OFF, GB_WAIT, GB_VERIFY, GB_HAND, GB_GLINT, GB_SHADOW_ENTITIES, GB_BOB, GB_STARS, GB_LIMITS, GB_LIMITS_BACK, GB_FOG, GB_PBR, GB_SCALE, GB_ALPHA, GB_COMPAT, CI_WAIT, CI_VERIFY, SB_RELOAD_WAIT, SB_BUDGET_WAIT, SB_OFF_WAIT, CI_OFF_WAIT, GB_OFF, REAL_WAIT, REAL_SHADOW_CULL, REAL_IRIS, REAL_WSR, REAL_SETTINGS, REAL_SETTINGS_SUB, DONE }
 
@@ -665,12 +668,25 @@ final class PackSelfTest {
                     // 4c.4: count shadow rebuilds from here, once the chunks' own rebuild has been over for 10
                     // ticks (a slow pack load leaves less of the fixed wait). Never quiet: the check fails.
                     int[] settle = PackPipelines.shadowStats();
-                    idleTicks = settle[3] == shadowRebuildsAtSettle ? idleTicks + 1 : 0;
+                    // Only ticks with a shadow pass count: a slow graphics card draws less than one frame per tick.
+                    if (settle[3] != shadowRebuildsAtSettle) {
+                        idleTicks = 0;
+                    } else if (settle[0] != shadowPassesAtSettle) {
+                        idleTicks++;
+                    }
                     shadowPassesAtSettle = settle[0];
                     shadowRebuildsAtSettle = settle[3];
-                    if (idleTicks < 10 && ticks <= 400) {
+                    if (ticks % 100 == 0) {
+                        TerrainRenderer terrain = TerrainRenderer.primary();
+                        LOGGER.info("[Aetherion self-test] shadow commands: quiet for {} ticks, {} rebuilds, {} passes; {}", idleTicks,
+                                settle[3], settle[0], terrain == null ? "no terrain" : terrain.idleDiagnostics());
+                    }
+                    // Work is handed out per frame, so a slow graphics card needs longer until all chunks are there.
+                    if (idleTicks < 10 && ticks <= 1600) {
                         return false;
                     }
+                    LOGGER.info("[Aetherion self-test] shadow commands: quiet for {} ticks after {} ticks; {}", idleTicks, ticks,
+                            TerrainRenderer.primary() == null ? "no terrain" : TerrainRenderer.primary().loadingReport());
                     next(Step.GB_VERIFY);
                 } else if (ticks > 400) {
                     check.accept("gbuffers: loaded and running within 400 ticks", false);
@@ -823,7 +839,9 @@ final class PackSelfTest {
                 next(Step.GB_STARS);
             }
             case GB_STARS -> {
-                if (ticks < 20) {
+                // The server tells the client the time once a second; a slow graphics card then needs a moment to
+                // draw a frame at night.
+                if (ticks < 20 || PackPipelines.starDraws == starDrawsBefore && ticks < 100) {
                     return false;
                 }
                 int stars = PackPipelines.starDraws - starDrawsBefore;
@@ -864,21 +882,26 @@ final class PackSelfTest {
             case GB_FOG -> {
                 // B16: a pack draws its own fog, so vanilla's (blindness: a few blocks) must not hide terrain.
                 TerrainRenderer fogged = TerrainRenderer.primary();
-                if (ticks < 40) {
-                    return false; // the reload's sections settle first
-                }
-                if (ticks == 40) {
+                if (fogStart < 0) {
+                    // The reload's sections settle first: as many visible for 20 ticks (400 at most).
+                    fogQuiet = fogged.stats.visible == visibleBeforeFog ? fogQuiet + 1 : 0;
                     visibleBeforeFog = fogged.stats.visible;
+                    if (ticks < 40 || fogQuiet < 20 && ticks < 400) {
+                        return false;
+                    }
+                    fogStart = ticks;
+                    LOGGER.info("[Aetherion self-test] fog check: {} sections visible, unchanged for {} ticks, after {} ticks",
+                            visibleBeforeFog, fogQuiet, ticks);
                     minecraft.player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                             net.minecraft.world.effect.MobEffects.BLINDNESS, 200));
-                } else if (ticks == 70) {
+                } else if (ticks == fogStart + 30) {
                     float end = fogged.frameFog().end;
                     int visible = fogged.stats.visible;
                     check.accept(String.format(Locale.ROOT, "gbuffers: vanilla's fog hides no terrain under a pack (blindness fog"
                                     + " ends at %.0f blocks; %d sections visible, %d before)", end, visible, visibleBeforeFog),
                             end < 32.0F && visibleBeforeFog > 20 && visible >= visibleBeforeFog * 9 / 10);
                     minecraft.player.removeEffect(net.minecraft.world.effect.MobEffects.BLINDNESS);
-                } else if (ticks == 100) {
+                } else if (ticks == fogStart + 60) {
                     installTestMaps();
                     next(Step.GB_PBR);
                 }
@@ -1372,7 +1395,8 @@ final class PackSelfTest {
                 + failures + ")", PackPipelines.geometryCompiled() > 0 && failures.isEmpty());
         check.accept("gbuffers: no OpenGL errors (" + PackPipelines.glErrors + ")", PackPipelines.glErrors == 0);
 
-        float[] ground = PackPipelines.readTargetPixel(5, 0.08F, 0.80F);
+        // Low in the corner is nothing but grass: further up the glowstone of this test shows between the blades.
+        float[] ground = PackPipelines.readTargetPixel(5, 0.04F, 0.93F);
         float[] sky = PackPipelines.readTargetPixel(5, 0.08F, 0.08F);
         if (ground == null || sky == null) {
             check.accept("gbuffers: colortex5 allocated", false);

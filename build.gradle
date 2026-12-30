@@ -118,6 +118,12 @@ neoForge {
             systemProperty 'aetherion.dhBenchmark', dhBenchmark.toString()
             systemProperty 'aetherion.dhBenchmarkOnly', providers.gradleProperty('dhBenchmark').getOrElse('')
             systemProperty 'aetherion.selftest', 'true'
+            // -PdrawMethod=direct: terrain as on Intel graphics; fail: as if the driver refused the first draw
+            // Optional: -PdriverRecognition=amd as on a PC with only an AMD driver.
+            systemProperty 'aetherion.driverRecognition', providers.gradleProperty('driverRecognition').getOrElse('')
+            // Optional: -PmappedMemory=fail as if the driver's mapped buffers did not work.
+            systemProperty 'aetherion.mappedMemory', providers.gradleProperty('mappedMemory').getOrElse('')
+            systemProperty 'aetherion.drawMethod', providers.gradleProperty('drawMethod').getOrElse('')
             if (gl33) {
                 systemProperty 'org.lwjgl.opengl.extensionFilter', newerThanGl33
             }
@@ -148,7 +154,16 @@ neoForge {
                 systemProperty 'aetherion.terrainMemory', providers.gradleProperty('terrainMemory').get()
             }
             // Optional: -PparticleProfile runs only the particle culling benchmark (debug/ParticleProfile.java).
+            // Optional, with -PsceneProfile: -PsceneSight=wall|open compares sight line culling off and on in that scene.
+            systemProperty 'aetherion.sceneSight', providers.gradleProperty('sceneSight').getOrElse('')
+            // Optional, with -PsceneProfile: -PsceneRoom=frames|paintings|signs|f3 measures that room instead.
+            systemProperty 'aetherion.sceneRoom', providers.gradleProperty('sceneRoom').getOrElse('')
             systemProperty 'aetherion.particleProfile', providers.gradleProperty('particleProfile').isPresent().toString()
+            // Optional: -PpackZoo=<pack>,<pack>,... takes pictures of every block and mob under each (debug/PackZoo.java); -PpackZooSet=blocks|mobs|all|kinds.
+            if (providers.gradleProperty('packZoo').isPresent()) {
+                systemProperty 'aetherion.packZoo', providers.gradleProperty('packZoo').get()
+                systemProperty 'aetherion.packZooSet', providers.gradleProperty('packZooSet').getOrElse('all')
+            }
             // Optional: -PpackCompare=<pack>,<pack>,... (or "off") takes pictures and frame times of each at the same places (debug/PackCompare.java).
             if (providers.gradleProperty('packCompare').isPresent()) {
                 systemProperty 'aetherion.packCompare', providers.gradleProperty('packCompare').get()

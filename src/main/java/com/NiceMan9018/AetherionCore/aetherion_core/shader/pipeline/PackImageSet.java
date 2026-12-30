@@ -125,7 +125,7 @@ final class PackImageSet implements AutoCloseable {
         return id;
     }
 
-    private static int binding(int target) {
+    static int binding(int target) {
         return switch (target) {
             case GL11C.GL_TEXTURE_1D -> GL11C.GL_TEXTURE_BINDING_1D;
             case GL12C.GL_TEXTURE_3D -> GL12C.GL_TEXTURE_BINDING_3D;

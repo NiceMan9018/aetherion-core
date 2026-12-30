@@ -43,6 +43,12 @@ public abstract class BufferSourceMixin implements EntityBatches.Source {
         }
     }
 
+    /** Faces that point away need not be written into what draws only front faces. */
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "getBuffer", at = @At(value = "NEW", target = "com/mojang/blaze3d/vertex/BufferBuilder"))
+    private com.mojang.blaze3d.vertex.BufferBuilder aetherion$opened(com.mojang.blaze3d.vertex.BufferBuilder builder, RenderType type) {
+        return com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread() ? com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.opened(builder, type) : builder;
+    }
+
     @Inject(method = "endLastBatch", at = @At("HEAD"))
     private void aetherion$endLoop(CallbackInfo ci) {
         if (aetherion$batches != null) {

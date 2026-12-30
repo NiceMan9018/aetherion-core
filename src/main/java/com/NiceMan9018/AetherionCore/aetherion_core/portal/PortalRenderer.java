@@ -69,6 +69,7 @@ public final class PortalRenderer {
     public static void beginFrame() {
         portalsDrawn = 0;
         portalsCulled = 0;
+        PortalRim.beginFrame();
     }
 
     /** Called when the first viewport opens: the main framebuffer needs stencil bits from then on. */
@@ -232,9 +233,13 @@ public final class PortalRenderer {
         }
     }
 
-    /** End of the frame, after the pack's last pass: the pictures over the portals, except where something is in front. */
+    /**
+     * End of the frame, after the pack's last pass: the pictures over the portals, except where something is in front, and the
+     * shining edges of those that are just opening.
+     */
     public static void drawPictures(Minecraft minecraft) {
-        if (PortalPictures.place(minecraft.getMainRenderTarget())) {
+        boolean pictures = PortalPictures.place(minecraft.getMainRenderTarget());
+        if (PortalRim.draw(minecraft.getMainRenderTarget()) || pictures) {
             restoreState();
         }
     }
@@ -266,6 +271,13 @@ public final class PortalRenderer {
             if (!inView(context, viewerFrustum, eye)) {
                 portalsCulled++;
                 prepareUnseen(minecraft, context, viewer);
+                continue;
+            }
+            if (context.reveal() <= 0.0F) {
+                // Not to be seen yet, but all of it made ready for when it is.
+                if (PortalPictures.of(context) == null) {
+                    prepared(minecraft, context, viewer, viewModelView, projection, partialTick);
+                }
                 continue;
             }
             if (around(context)) {
@@ -326,6 +338,11 @@ public final class PortalRenderer {
                 continue;
             }
             surfaceCorners(rect, eye);
+            float open = context.reveal();
+            float[] outline = PortalOpening.outline(rect, eye, open);
+            if (open < 1.0F && context.glow() != 0 && !ownPack) {
+                PortalRim.add(rect, eye, surfaceTransform, open, context.glow());
+            }
             RenderSystem.disableBlend();
             RenderSystem.disableCull();
 
@@ -341,14 +358,14 @@ public final class PortalRenderer {
             if (around) {
                 // All of the screen, then not the opening: whatever of the player's world is before either is left out.
                 RenderSystem.depthFunc(GL11C.GL_ALWAYS);
-                program.drawQuad(SCREEN, SCREEN_TRANSFORM);
+                program.drawSurface(SCREEN, SCREEN_TRANSFORM);
                 GlStateManager._stencilFunc(GL11C.GL_ALWAYS, 0, 0xFF);
-                program.drawQuad(corners, surfaceTransform);
+                program.drawSurface(outline, surfaceTransform);
             } else {
                 GlStateManager._stencilFunc(GL11C.GL_EQUAL, bit, AROUND_BIT); // not around an opening
-                program.drawQuad(corners, surfaceTransform);
+                program.drawSurface(outline, surfaceTransform);
             }
-            float[] quad = around ? SCREEN : corners;
+            float[] quad = around ? SCREEN : outline;
             Matrix4f quadTransform = around ? SCREEN_TRANSFORM : surfaceTransform;
 
             if (ownPack) {
@@ -372,7 +389,7 @@ public final class PortalRenderer {
             // 2. B's sky; depth := far plane inside the portal. 8.3: at a reduced Portal Render Scale,
             // 2 and 3 draw into a smaller offscreen target, stretched into the portal's pixels after.
             RenderTarget main = minecraft.getMainRenderTarget();
-            boolean scaled = picture == null && PortalScale.begin(main, quad, quadTransform, world.packDraws());
+            boolean scaled = picture == null && PortalScale.begin(main, around ? SCREEN : corners, quadTransform, world.packDraws());
             GlStateManager._stencilFunc(GL11C.GL_EQUAL, bit, 0xFF);
             GlStateManager._stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_KEEP);
             RenderSystem.colorMask(true, true, true, true);
@@ -418,7 +435,7 @@ public final class PortalRenderer {
         RenderSystem.depthFunc(GL11C.GL_ALWAYS);
         GlStateManager._stencilFunc(GL11C.GL_EQUAL, bit, 0xFF);
         GlStateManager._stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_KEEP);
-        program.drawQuad(quad, quadTransform);
+        program.drawSurface(quad, quadTransform);
     }
 
     private static void restoreState() {
@@ -476,5 +493,6 @@ public final class PortalRenderer {
             program = null;
         }
         PortalPictures.release();
+        PortalRim.release();
     }
 }

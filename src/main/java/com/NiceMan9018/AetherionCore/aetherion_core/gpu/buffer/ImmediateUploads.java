@@ -44,7 +44,7 @@ public final class ImmediateUploads {
             return false;
         }
         if (gl45 == null) {
-            gl45 = GL.getCapabilities().OpenGL45;
+            gl45 = GL.getCapabilities().OpenGL45 && com.NiceMan9018.AetherionCore.aetherion_core.core.MappedMemory.works();
         }
         return gl45;
     }

@@ -59,8 +59,57 @@ public final class StageProfiler {
         return id;
     }
 
+    // ---- a pack's first frames, step by step ----------------------------------------------------
+
+    /** Windows restarts a graphics driver that is busy with one thing for two seconds. */
+    private static final long TOO_LONG = 1_500;
+    private static int framesToFollow;
+    private static String followed = "";
+    @javax.annotation.Nullable
+    private static String followedStep;
+    private static long followedSince;
+    private static final StringBuilder STEPS = new StringBuilder();
+
+    /**
+     * Writes to the log how long the graphics card takes for each step of the next frames. It waits after each, so if the
+     * driver gives up on one, the log says on which. Render thread.
+     */
+    public static void follow(String what, int frameCount) {
+        followed = what;
+        framesToFollow = frameCount;
+        followedStep = "before";
+        STEPS.setLength(0);
+        org.lwjgl.opengl.GL11C.glFinish();
+        followedSince = System.nanoTime();
+    }
+
+    private static void followStep(String next) {
+        org.lwjgl.opengl.GL11C.glFinish();
+        long now = System.nanoTime();
+        long ms = (now - followedSince) / 1_000_000L;
+        if (ms >= 1) {
+            STEPS.append(STEPS.isEmpty() ? "" : ", ").append(followedStep).append(' ').append(ms);
+        }
+        if (ms >= TOO_LONG) {
+            com.mojang.logging.LogUtils.getLogger().error("{}: the graphics card took {} ms for \"{}\"; the driver may have been restarted",
+                    followed, ms, followedStep);
+        }
+        followedStep = next;
+        followedSince = now;
+    }
+
+    private static void followFrame() {
+        followStep("between frames");
+        com.mojang.logging.LogUtils.getLogger().info("{}, one of the first frames, steps in ms: {}", followed, STEPS.isEmpty() ? "all below 1" : STEPS);
+        STEPS.setLength(0);
+        framesToFollow--;
+    }
+
     /** Closes the open stage and opens {@code name}. */
     public static void stage(String name) {
+        if (framesToFollow > 0) {
+            followStep(name);
+        }
         if (!enabled) {
             return;
         }
@@ -81,7 +130,7 @@ public final class StageProfiler {
     /** The open stage's name, or null (to return to it after a nested piece of work). */
     @javax.annotation.Nullable
     public static String currentStage() {
-        return enabled && current >= 0 ? names.get(current) : null;
+        return framesToFollow > 0 ? followedStep : enabled && current >= 0 ? names.get(current) : null;
     }
 
     private static void mark(int closing) {
@@ -110,6 +159,9 @@ public final class StageProfiler {
 
     /** Frame end: the frame's GPU marks are complete; the next slot is collected and reused. */
     public static void frameEnd() {
+        if (framesToFollow > 0) {
+            followFrame();
+        }
         if (!enabled || !frameOpen) {
             return;
         }

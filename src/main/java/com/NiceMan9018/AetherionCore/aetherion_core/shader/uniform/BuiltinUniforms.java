@@ -129,6 +129,7 @@ public final class BuiltinUniforms {
         v4("lightningBoltPosition", v -> v.lightningBoltPosition);
         i("biome", v -> v.biome);
         i("biome_precipitation", v -> v.biomePrecipitation);
+        i("biome_category", v -> v.biomeCategory);
         f("temperature", v -> v.temperature);
         f("rainfall", v -> v.rainfall);
         f("endFlashIntensity", v -> 0.0); // 1.21.9+; not in 1.21.1

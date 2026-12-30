@@ -53,4 +53,41 @@ class PortalOpeningTest {
         assertTrue(bounds.minX() > 0.0F && bounds.minX() < 0.3F, bounds.toString());
         assertTrue(through(beside).testPoint(1.0F, 0.0F, -3.0F));
     }
+
+    private static double[] at(float[] outline, int i) {
+        return new double[] {-outline[i * 3], outline[i * 3 + 1]}; // the rectangle's right is normal x up: -x here
+    }
+
+    @Test
+    void wholeOpeningIsTheRectangle() {
+        float[] outline = PortalOpening.outline(portal(0.0, -10.0), Vec3.ZERO, 1.0F);
+        assertEquals(12, outline.length);
+        assertEquals(1.0F, outline[0], 1.0E-6F);
+        assertEquals(-1.5F, outline[1], 1.0E-6F);
+        assertEquals(-1.0F, outline[6], 1.0E-6F);
+        assertEquals(1.5F, outline[7], 1.0E-6F);
+    }
+
+    /** Grows from the middle, stays within the frame, turns one way all around (so it can be drawn as a fan) and ends as the whole rectangle. */
+    @Test
+    void growsFromTheMiddle() {
+        double before = 0.0;
+        for (int step = 1; step <= 100; step++) {
+            float[] outline = PortalOpening.outline(portal(0.0, -10.0), Vec3.ZERO, step == 100 ? 0.9999F : step / 100.0F);
+            int n = outline.length / 3;
+            assertTrue(n <= PortalProgram.MAX_CORNERS);
+            double area = 0.0;
+            for (int i = 0; i < n; i++) {
+                double[] a = at(outline, i);
+                double[] b = at(outline, (i + 1) % n);
+                double[] c = at(outline, (i + 2) % n);
+                assertTrue(Math.abs(a[0]) <= 1.0 + 1.0E-6 && Math.abs(a[1]) <= 1.5 + 1.0E-6);
+                assertTrue((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > -1.0E-6, "bent inwards at " + step);
+                area += (a[0] * b[1] - b[0] * a[1]) * 0.5;
+            }
+            assertTrue(area > before, "smaller at " + step);
+            before = area;
+        }
+        assertEquals(6.0, before, 0.01);
+    }
 }

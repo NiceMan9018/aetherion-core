@@ -18,10 +18,12 @@ import org.lwjgl.system.MemoryStack;
 /**
  * Draws quads for the stencil router: the portal surface (camera-relative, A's matrices) and the
  * full-screen sky fill of a secondary world (clip space, written at the far plane). One program,
- * one 4-vertex buffer rewritten per draw. Render thread only.
+ * one small buffer rewritten per draw. Render thread only.
  */
 final class PortalProgram implements AutoCloseable {
     private static final String ROOT = "/assets/" + Aetherion_core.MODID + "/shaders/portal/";
+    /** Of a surface: see {@link PortalOpening#outline}. */
+    static final int MAX_CORNERS = 64;
     private static final Matrix4f IDENTITY = new Matrix4f();
 
     private final int program;
@@ -59,15 +61,15 @@ final class PortalProgram implements AutoCloseable {
         vertexBuffer = GL15C.glGenBuffers();
         GL30C.glBindVertexArray(vertexArray);
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertexBuffer);
-        GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, 4L * 3 * Float.BYTES, GL15C.GL_DYNAMIC_DRAW);
+        GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, (long) MAX_CORNERS * 3 * Float.BYTES, GL15C.GL_DYNAMIC_DRAW);
         GL20C.glEnableVertexAttribArray(0);
         GL20C.glVertexAttribPointer(0, 3, GL11C.GL_FLOAT, false, 3 * Float.BYTES, 0L);
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
         VertexBuffer.unbind();
     }
 
-    /** Draws a quad given as 4 corners in fan order, transformed by {@code mvp}. */
-    void drawQuad(float[] corners, Matrix4f mvp) {
+    /** Draws a convex surface given as corners in fan order, transformed by {@code mvp}. */
+    void drawSurface(float[] corners, Matrix4f mvp) {
         bind(mvp, IDENTITY, null, null, false);
         draw(corners);
     }
@@ -104,7 +106,7 @@ final class PortalProgram implements AutoCloseable {
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertexBuffer);
         GL15C.glBufferSubData(GL15C.GL_ARRAY_BUFFER, 0L, corners);
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
-        GL11C.glDrawArrays(GL11C.GL_TRIANGLE_FAN, 0, 4);
+        GL11C.glDrawArrays(GL11C.GL_TRIANGLE_FAN, 0, corners.length / 3);
     }
 
     /** Hands GL back to vanilla: no VAO, program 0 and ShaderInstance's program cache reset. */

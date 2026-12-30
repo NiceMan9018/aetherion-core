@@ -28,6 +28,15 @@ public final class AetherionConfig {
     private static final ModConfigSpec.BooleanValue ENTITY_CULLING = BUILDER
             .comment("Skip entities whose chunk sections are all hidden behind solid terrain.")
             .define("entityCulling", true);
+    private static final ModConfigSpec.BooleanValue SIGHT_CULLING = BUILDER
+            .comment("Skip mobs, chests, signs and the like that walls hide from view, found with sight lines on a thread of its own.")
+            .define("sightlineCulling", true);
+    private static final ModConfigSpec.BooleanValue DECORATION_CULLING = BUILDER
+            .comment("Leave out the faces of items, item frames, paintings and signs that point away from you.")
+            .define("decorationCulling", true);
+    private static final ModConfigSpec.BooleanValue MAP_ATLAS = BUILDER
+            .comment("Keep maps together in one large texture, so that a wall of maps is drawn at once.")
+            .define("mapAtlas", true);
     private static final ModConfigSpec.BooleanValue LEAF_CULLING = BUILDER
             .comment("Leave out leaf faces buried four or more blocks inside a canopy (the outside looks the same).")
             .define("leafCulling", true);
@@ -68,6 +77,7 @@ public final class AetherionConfig {
     static {
         // Read before the window opens, by early.DriverRecognition straight from the file.
         BUILDER.comment("NVIDIA on Windows: let the driver recognise the game as Minecraft, which shows frames faster. Needs a restart.").define("nvidiaMinecraftProfile", true);
+        BUILDER.comment("AMD on Windows: keep the driver from recognising the game as Minecraft, which breaks terrain in drivers from 25.10.2 on. Needs a restart.").define("hideMinecraftFromAmdDriver", true);
     }
 
     private static final ModConfigSpec.ConfigValue<String> SHADER_PACK = BUILDER
@@ -100,6 +110,9 @@ public final class AetherionConfig {
     public static volatile boolean fogCulling = true;
     public static volatile boolean faceCulling = true;
     public static volatile boolean entityCulling = true;
+    public static volatile boolean sightCulling = true;
+    public static volatile boolean decorationCulling = true;
+    public static volatile boolean mapAtlas = true;
     public static volatile boolean leafCulling = true;
     public static volatile boolean animateUsedOnly = true;
     public static volatile boolean streamedUploads = true;
@@ -142,6 +155,9 @@ public final class AetherionConfig {
         fogCulling = FOG_CULLING.get();
         faceCulling = FACE_CULLING.get();
         entityCulling = ENTITY_CULLING.get();
+        sightCulling = SIGHT_CULLING.get();
+        decorationCulling = DECORATION_CULLING.get();
+        mapAtlas = MAP_ATLAS.get();
         leafCulling = LEAF_CULLING.get();
         animateUsedOnly = ANIMATE_USED_ONLY.get();
         streamedUploads = STREAMED_UPLOADS.get();
@@ -186,6 +202,21 @@ public final class AetherionConfig {
     public static void setEntityCulling(boolean value) {
         entityCulling = value;
         save(ENTITY_CULLING, value);
+    }
+
+    public static void setSightCulling(boolean value) {
+        sightCulling = value;
+        save(SIGHT_CULLING, value);
+    }
+
+    public static void setDecorationCulling(boolean value) {
+        decorationCulling = value;
+        save(DECORATION_CULLING, value);
+    }
+
+    public static void setMapAtlas(boolean value) {
+        mapAtlas = value;
+        save(MAP_ATLAS, value);
     }
 
     public static void setLeafCulling(boolean value) {

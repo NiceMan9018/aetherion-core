@@ -47,7 +47,7 @@ final class NativePackSelfTest {
     private static final int FRAMES = 40;
     private static final int[] TIMES = {1000, 6000, 9500, 12500, 14000, 18000, 23000};
 
-    private enum Step { SETUP, PLAIN, MODE, SETTINGS, CHANGED, LOWEST, HIGHEST, RESET, PORTAL, FABULOUS, CLOSED, REMADE, DAY, SCALED, OTHER, BACK, BROKEN, OFF }
+    private enum Step { SETUP, PLAIN, MODE, SETTINGS, CHANGED, LOWEST, HIGHEST, RESET, PORTAL, FABULOUS, CLOSED, REMADE, DAY, SCALED, OTHER, BACK, BROKEN, NEWER, OFF }
 
     /**
      * A portal 2 blocks ahead. One that leads to where it stands is the strictest test there is: the world behind it is the
@@ -372,6 +372,20 @@ final class NativePackSelfTest {
                             BROKEN.equals(ShaderPackManager.currentName()) && !NativePacks.isActive() && NativePacks.describe() == null);
                     likeWithout(minecraft, "a pack that does not compile leaves the game's own picture");
                     ShaderPackManager.disable();
+                    try {
+                        Path manifest = ShaderPackManager.directory().resolve(BROKEN).resolve("aetherion.pack.json");
+                        Files.writeString(manifest, Files.readString(manifest).replaceFirst("\"format\": \\d+", "\"format\": 99"));
+                        ShaderPackManager.select(BROKEN, message -> newer = message);
+                    } catch (IOException e) {
+                        check.accept("own format: pack for a later version installed (" + e + ")", false);
+                    }
+                    next(Step.NEWER);
+                }
+            }
+            case NEWER -> {
+                if (settled && newer != null || ticks > 800) {
+                    check.accept("own format: a pack for a later version says so (" + newer + ")", ShaderPackManager.currentName() == null
+                            && newer != null && newer.equals(BROKEN + " needs a newer version of Aetherion."));
                     next(Step.OFF);
                 }
             }
@@ -546,6 +560,8 @@ final class NativePackSelfTest {
     }
 
     /** Overclocked with a mistake in one shader. */
+    private String newer;
+
     private static void installBroken() throws IOException {
         Path from = ShaderPackManager.directory().resolve(PACK);
         Path to = ShaderPackManager.directory().resolve(BROKEN);

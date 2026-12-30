@@ -3,6 +3,7 @@ package com.NiceMan9018.AetherionCore.aetherion_core.debug;
 import com.NiceMan9018.AetherionCore.aetherion_core.AetherionConfig;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
 import com.NiceMan9018.AetherionCore.aetherion_core.client.gui.options.AetherionOptionsScreen;
+import com.NiceMan9018.AetherionCore.aetherion_core.compat.SupportReport;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.logging.LogUtils;
 import java.io.File;
@@ -32,6 +33,9 @@ final class OptionsScreenSelfTest {
             Map.entry("max_framerate", "General"), Map.entry("vsync", "General"), Map.entry("graphics", "General"),
             Map.entry("clouds", "General"), Map.entry("entity_distance", "General"),
             Map.entry("entity_culling", "Performance"), Map.entry("leaf_culling", "Performance"),
+            Map.entry("sight_culling", "Performance"),
+            Map.entry("decoration_culling", "Performance"),
+            Map.entry("map_atlas", "Performance"),
             Map.entry("build_threads", "Performance"), Map.entry("compat_backend", "Performance"),
             Map.entry("laptop_preset", "Performance"),
             Map.entry("shader_pack", "Shaders"), Map.entry("shader_pack_off", "Shaders"), Map.entry("pack_settings", "Shaders"),
@@ -133,6 +137,22 @@ final class OptionsScreenSelfTest {
         boolean hidden = !screen.hasOption("portal_shadows")
                 && !screen.hasOption("portal_recursion");
         check.accept("options screen: controls not built yet are not shown", hidden);
+
+        // The player's clipboard is left alone.
+        String[] copied = new String[1];
+        java.util.function.Consumer<String> clipboard = SupportReport.target;
+        SupportReport.target = text -> copied[0] = text;
+        boolean said = screen.clickReport();
+        SupportReport.target = clipboard;
+        String report = copied[0] == null ? "" : copied[0];
+        LOGGER.info("[Aetherion self-test] report:\n{}", report);
+        String player = minecraft.getUser().getName();
+        String world = minecraft.getSingleplayerServer() == null ? player : minecraft.getSingleplayerServer().getWorldData().getLevelName();
+        check.accept("options screen: Copy report copies card, driver, mode and pack",
+                said && java.util.stream.Stream.of("Graphics: ", "Driver: ", "Mode: OpenGL ", "Shader pack: ", "Driver errors: ", "Aetherion ")
+                        .allMatch(report::contains) && report.contains(com.mojang.blaze3d.platform.GlUtil.getRenderer()));
+        check.accept("options screen: the report names no player, world or folder", !report.contains(player) && !report.contains(world)
+                && !report.contains(System.getProperty("user.name")) && !report.contains(":\\") && !report.contains("/home/"));
 
         // Undo: pending edits, the preset's included, go away and nothing live changed.
         int renderDistance = minecraft.options.renderDistance().get();

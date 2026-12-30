@@ -153,6 +153,18 @@ public final class RenderWorldContext {
         return handle == null ? 0.0F : handle.exchange();
     }
 
+    /** How much of the opening this world shows in, 0 to 1. */
+    public float reveal() {
+        WorldContextManager.Handle handle = steeringViewport();
+        return handle == null ? 1.0F : handle.reveal();
+    }
+
+    /** The colour the opening shines in, 0 for none. */
+    public int glow() {
+        WorldContextManager.Handle handle = steeringViewport();
+        return handle == null ? 0 : handle.glow();
+    }
+
     /** The viewport that steers this world's camera and chunk focus: the most recently placed one. */
     @Nullable
     WorldContextManager.Handle steeringViewport() {

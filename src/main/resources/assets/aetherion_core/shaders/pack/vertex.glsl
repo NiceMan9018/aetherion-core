@@ -10,6 +10,7 @@ struct WorldVertex {
     vec2 light;      // block light and sky light, 0..1
     vec4 overlay;    // colour and amount: red while hurt, white before an explosion
     uint material;   // MATERIAL_*, 0 for any other block; MATERIAL_ENTITY, MATERIAL_HAND
+    uint mob;        // MOB_*, 0 for any other and for what is no entity
     float emission;  // the block's own light, 0..1
     float height;    // where the vertex is in its block: 0 at the bottom, 1 at the top; 0 for what is no block
 };
@@ -67,6 +68,7 @@ WorldVertex readVertex() {
     v.light = min(vec2(aetherion_light) * (1.0 / 240.0), vec2(1.0));
     v.overlay = vec4(0.0);
     v.material = aetherion_material & 255u;
+    v.mob = 0u;
     v.emission = float(aetherion_material >> 8 & 15u) * (1.0 / 15.0);
     v.height = float(aetherion_material >> 12 & 15u) * (1.0 / 15.0);
     return v;
@@ -84,6 +86,10 @@ uniform mat4 aetherion_textureMatrix;
 uniform vec4 aetherion_tint;
 uniform vec3 aetherion_line; // the target's size and the line's width in pixels
 uniform int aetherion_hand;
+#if defined(MOB_NAMES) && !defined(STAGE_SHADOW)
+#define AETHERION_MOBS
+layout(location = 9) in ivec4 aetherion_DrawIds; // GlslPatcher.DRAW_IDS_LOCATION
+#endif
 
 WorldVertex readVertex() {
     WorldVertex v;
@@ -125,6 +131,11 @@ WorldVertex readVertex() {
     v.overlay = vec4(0.0);
 #endif
     v.material = aetherion_hand != 0 ? MATERIAL_HAND : MATERIAL_ENTITY;
+#ifdef AETHERION_MOBS
+    v.mob = uint(max(aetherion_DrawIds.x, 0));
+#else
+    v.mob = 0u;
+#endif
     v.emission = 0.0;
     v.height = 0.0;
     return v;

@@ -48,6 +48,19 @@ class ProgramDrawStateTest {
         assertTrue(warnings.isEmpty(), warnings.toString());
     }
 
+    @Test
+    void aTargetCanBlendItsOwnWay() {
+        List<String> warnings = new ArrayList<>();
+        ProgramDrawState water = ProgramDrawState.of(properties("""
+                blend.gbuffers_water=off
+                blend.gbuffers_water.colortex13=ONE ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA
+                """), "gbuffers_water", warnings::add);
+        assertSame(ProgramDrawState.OFF, water.blend());
+        assertArrayEquals(new int[]{1, 0x0303, 1, 0x0303}, water.targetBlends().get(13));
+        assertTrue(water.changesBlend());
+        assertTrue(warnings.isEmpty(), warnings.toString());
+    }
+
     /** IP.5: Iris's defaults for programs without a blend line; the pack's line wins. */
     @Test
     void defaultBlending() {

@@ -18,7 +18,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
+import net.neoforged.neoforge.common.Tags;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -60,6 +62,7 @@ public final class UniformCapture {
             case RAIN -> 1;
             case SNOW -> 2;
         };
+        v.biomeCategory = CustomUniforms.CATEGORIES.indexOf(category(biome));
         v.temperature = biome.value().getBaseTemperature();
         v.rainfall = biome.value().getModifiedClimateSettings().downfall();
 
@@ -140,6 +143,28 @@ public final class UniformCapture {
         v.fogEnd = RenderSystem.getShaderFogEnd();
         v.fogShape = RenderSystem.getShaderFogShape() == FogShape.CYLINDER ? 1 : 0;
         v.fogDensity = 0.0F; // linear fog only in modern versions
+    }
+
+    /** The biome's kind for {@code biome_category}, from its tags: the game itself no longer has categories. */
+    private static String category(Holder<Biome> biome) {
+        if (biome.is(BiomeTags.IS_NETHER)) return "NETHER";
+        if (biome.is(BiomeTags.IS_END)) return "THE_END";
+        if (biome.is(Tags.Biomes.IS_MUSHROOM)) return "MUSHROOM";
+        if (biome.is(Tags.Biomes.IS_UNDERGROUND)) return "UNDERGROUND";
+        if (biome.is(BiomeTags.IS_RIVER)) return "RIVER";
+        if (biome.is(BiomeTags.IS_OCEAN)) return "OCEAN";
+        if (biome.is(BiomeTags.IS_BEACH)) return "BEACH";
+        if (biome.is(Tags.Biomes.IS_SWAMP)) return "SWAMP";
+        if (biome.is(BiomeTags.IS_JUNGLE)) return "JUNGLE";
+        if (biome.is(BiomeTags.IS_BADLANDS)) return "MESA";
+        if (biome.is(BiomeTags.IS_SAVANNA)) return "SAVANNA";
+        if (biome.is(Tags.Biomes.IS_DESERT)) return "DESERT";
+        if (biome.is(BiomeTags.IS_TAIGA)) return "TAIGA";
+        if (biome.is(BiomeTags.IS_HILL)) return "EXTREME_HILLS";
+        if (biome.is(BiomeTags.IS_MOUNTAIN)) return "MOUNTAIN";
+        if (biome.is(BiomeTags.IS_FOREST)) return "FOREST";
+        if (biome.is(Tags.Biomes.IS_ICY) || biome.is(Tags.Biomes.IS_SNOWY)) return "ICY";
+        return biome.is(Tags.Biomes.IS_PLAINS) ? "PLAINS" : "NONE";
     }
 
     private static int lightOf(ItemStack stack) {

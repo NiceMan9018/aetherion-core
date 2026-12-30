@@ -27,6 +27,27 @@ public interface ViewportHandle extends AutoCloseable {
     default void opening(PortalShape.Rect opening, boolean shown) {
     }
 
+    /**
+     * How much of the opening the world behind shows in: at 0 nothing, then an ellipse that grows from the middle, at 1 all of
+     * it. What is before the portal's surface shows around it, so a surface of its own has to lie behind {@link PortalShape}.
+     * At 0 the world is made ready all the same ({@link #isBuilt}). Only for a {@link PortalShape.Rect}. Render thread only.
+     */
+    default void reveal(float open) {
+    }
+
+    /** Whether all that would be seen through the opening from here has been built, as far as its chunks have arrived. */
+    default boolean isBuilt() {
+        return true;
+    }
+
+    /**
+     * The colour this portal shines in, for its edge while it opens, and for shader packs in Aetherion's own format.
+     *
+     * @param rgb 0xRRGGBB, 0 for none
+     */
+    default void glow(int rgb) {
+    }
+
     /** The world behind the portal, for entities of the client's own; null once closed. Render thread only. */
     @javax.annotation.Nullable
     default net.minecraft.client.multiplayer.ClientLevel level() {

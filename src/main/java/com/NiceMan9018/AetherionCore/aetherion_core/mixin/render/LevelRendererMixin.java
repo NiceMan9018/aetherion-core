@@ -254,7 +254,9 @@ public abstract class LevelRendererMixin {
             return;
         }
         TerrainProfiler.begin(TerrainProfiler.Stage.BLOCK_ENTITIES);
+        com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.mainView = minecraft.levelRenderer == (Object) this;
         aetherion$drawBlockEntities(deltaTracker, camera, poseStack, bufferSource, frustum);
+        com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.mainView = false;
         TerrainProfiler.end(TerrainProfiler.Stage.BLOCK_ENTITIES);
     }
 
@@ -419,12 +421,14 @@ public abstract class LevelRendererMixin {
         DrawIds.beginEntity(entity);
         if (minecraft.levelRenderer == (Object) this && RenderPhase.current() == RenderPhase.ENTITIES) {
             EntityBatches.beginEntity(renderBuffers.bufferSource());
+            com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.mainView = true;
         }
     }
 
     @Inject(method = "renderEntity", at = @At("RETURN"))
     private void aetherion$endEntity(Entity entity, double camX, double camY, double camZ, float partialTick,
                                      PoseStack poseStack, MultiBufferSource bufferSource, CallbackInfo ci) {
+        com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.mainView = false;
         DrawIds.endEntity();
     }
 
@@ -442,7 +446,8 @@ public abstract class LevelRendererMixin {
                 && PortalRenderer.beforeOpening(entity.getBoundingBoxForCulling())) {
             return false;
         }
-        return aetherion$terrain == null || minecraft.levelRenderer != (Object) this || !aetherion$terrain.entityOccluded(entity);
+        return aetherion$terrain == null || minecraft.levelRenderer != (Object) this || !aetherion$terrain.entityOccluded(entity)
+                && !aetherion$terrain.entityBehindWalls(entity);
     }
 
     /** Shader pack pipeline: {@code composite} and {@code final} passes onto the main framebuffer. */
@@ -469,7 +474,8 @@ public abstract class LevelRendererMixin {
             for (int j = 0, m = blockEntities.size(); j < m; j++) {
                 BlockEntity blockEntity = blockEntities.get(j);
                 if (!ClientHooks.isBlockEntityRendererVisible(blockEntityRenderDispatcher, blockEntity, frustum)
-                        || PortalRenderer.beforeOpening(new net.minecraft.world.phys.AABB(blockEntity.getBlockPos()))) {
+                        || PortalRenderer.beforeOpening(new net.minecraft.world.phys.AABB(blockEntity.getBlockPos()))
+                        || minecraft.levelRenderer == (Object) this && aetherion$terrain.blockEntityBehindWalls(blockEntity)) {
                     continue;
                 }
                 BlockPos pos = blockEntity.getBlockPos();

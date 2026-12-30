@@ -1,14 +1,41 @@
-# Questions and known limits
+# Questions and known problems
 
 ## Which mods don't work with Aetherion?
 
 **Sodium, Embeddium, Iris and Oculus.** Aetherion replaces them, and the game doesn't start with both. Addons that need one of these four don't work either.
 
+**Entity Culling and More Culling** are not needed for the basics: Aetherion hides mobs, chests and signs behind walls itself. It doesn't do everything these two do, and we haven't tested them together with Aetherion, so please leave them out while you test.
+
 If another mod causes trouble, please [open an issue](../../issues/new/choose) and choose "Another mod or the API".
 
 ## Which shader packs work?
 
-Overclocked, Complementary Reimagined, Bliss and AstraLex are tested. Many others made for OptiFine or Iris should work, but not every feature is supported. If a pack looks wrong, tell us its name and version.
+| Pack | State |
+|---|---|
+| Overclocked | Aetherion's own pack, also on OpenGL 3.3 |
+| Complementary Reimagined, Bliss, AstraLex | compared with Iris: they look the same in the scenes we checked |
+| BSL, Complementary Unbound, MakeUp Ultra Fast | run; checked less closely |
+| Photon | runs, but needs a newer OpenGL than 3.3, so not on a Mac |
+
+Many others made for OptiFine or Iris should work, but not every feature is supported. If a pack looks wrong, tell us its name and version.
+
+Overclocked is made in a format of Aetherion's own. It doesn't run in Iris or OptiFine.
+
+## Which computers has it been tested on?
+
+| Graphics card | System | OpenGL mode |
+|---|---|---|
+| NVIDIA RTX 4050 | Windows 11 | 4.5 and 3.3 |
+| AMD Radeon 740M (built-in) | Windows 11 | 4.5 |
+| Intel UHD 620 (built-in, a laptop from 2018) | Windows | 4.5 and 3.3 |
+
+**Linux and macOS are untested.** macOS stops at OpenGL 4.1, so Aetherion would use its 3.3 mode there. If you try it, please tell us how it went, also if it simply works.
+
+Aetherion picks the mode itself. If the picture is wrong, try "OpenGL Backend: GL 3.3 Core" in the Video Settings, on the Performance page.
+
+## Is it faster than Sodium?
+
+It depends on the scene. In the modpack All the Mods 10 it was level with or ahead of the pack's own performance mods nearly everywhere (see the table in the [README](README.md#speed)). On our Intel laptop it was about level overall: ahead under water, behind in rooms full of signs and when flying high. With Complementary it was about 30 % slower than Iris there.
 
 ## My FPS are low. What can I do?
 
@@ -20,15 +47,41 @@ Overclocked, Complementary Reimagined, Bliss and AstraLex are tested. Many other
 
 Still slow? Open an issue with your graphics card, your settings and the place where it happens.
 
+## How do I report a problem?
+
+1. In the Video Settings, click **Copy report** at the top right and paste it into your report with Ctrl+V. It holds your graphics card, driver, versions and Aetherion's state, but no names, worlds or servers. Nothing is sent by itself.
+2. Tell us what you saw and what you did just before. A screenshot or a short video helps a lot.
+3. After a crash or a freeze, add `logs/latest.log` before you start the game again, because the next start replaces it. Add the newest file in `crash-reports`, too.
+
+Then [open an issue](../../issues/new/choose).
+
 ## My shader pack was switched off
 
 It ran into an error. Reload it in the Video Settings or join the world again. If it happens again, please open an issue; the form tells you which files we need.
 
-## Known limits
+If the message says that the pack **needs a newer version of Aetherion**, update Aetherion Core. If you use Overclocked, always update both together.
 
-- Aetherion has only been tested on one Windows 11 laptop with an NVIDIA RTX 4050. AMD, Intel, Linux and macOS are untested.
+## Known problems and limits
+
+**Being worked on**
+
+- On the Intel laptop, screen recordings sometimes show older pictures for a moment. We don't know yet whether this is visible on the screen itself, too.
+- With Complementary, weak built-in graphics chips are slower than with Iris.
+- Rooms with many signs cost more than with the usual performance mods.
+
+**Good to know**
+
+- **Back up your worlds.** This is an early version.
+- The first start with a shader pack takes longer, because the graphics driver has to prepare it.
+- AMD's driver 25.10.2 and newer is reported to hide terrain in other mods on some cards. Aetherion has a protection against it, but we have no such card to test it.
 - With less than about 1.2 GB of free video memory, only the nearest of several portals to the same dimension is drawn with that dimension's own shader look. Overclocked doesn't have this limit.
 - Several portals in view cost speed under a shader pack: about 1 ms per frame for each further one in our test with Complementary, in a small window.
+- In the OpenGL 3.3 mode, effects that need compute shaders are missing, such as Bliss's flood-fill block lighting (off by default).
+- Distant Horizons works with OptiFine and Iris packs that support it, but not with Overclocked.
+
+## Was this made with AI?
+
+Yes, with a lot of help from it: much of the code was written with an AI assistant. New features go through automatic checks in the running game, and we play with them. If something still doesn't work, please tell us.
 
 ## Can I put it into my modpack?
 

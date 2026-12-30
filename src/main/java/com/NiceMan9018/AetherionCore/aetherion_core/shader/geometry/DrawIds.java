@@ -1,5 +1,6 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.shader.geometry;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.nativepack.NativePacks;
 import com.NiceMan9018.AetherionCore.aetherion_core.material.PackIds;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.uniform.UniformValues;
@@ -37,7 +38,7 @@ public final class DrawIds {
 
     /** Whether builders record runs: while a pack routes the world's draws. */
     public static boolean recording() {
-        return PackPipelines.routing;
+        return PackPipelines.routing || NativePacks.namesMobs();
     }
 
     public static int entity() {
@@ -61,6 +62,10 @@ public final class DrawIds {
     }
 
     public static void beginEntity(Entity entity) {
+        if (NativePacks.namesMobs()) {
+            setEntity(PackIds.entity(entity), 0);
+            return;
+        }
         if (!active(RenderPhase.ENTITIES)) {
             return;
         }
@@ -70,6 +75,10 @@ public final class DrawIds {
     }
 
     public static void endEntity() {
+        if (NativePacks.namesMobs()) {
+            setEntity(NONE, 0);
+            return;
+        }
         if (!active(RenderPhase.ENTITIES)) {
             return;
         }

@@ -30,7 +30,9 @@ public final class DriverProfile {
     public static void init() {
         if (System.getProperties().remove(RESTORE_KEY) instanceof Runnable restore) {
             restore.run();
-            RenderSystem.recordRenderCall(DriverProfile::stopThreadedSubmission);
+            if (status().equals("applied")) { // the NVIDIA driver recognised the game
+                RenderSystem.recordRenderCall(DriverProfile::stopThreadedSubmission);
+            }
         }
     }
 

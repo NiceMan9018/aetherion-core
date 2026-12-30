@@ -1,5 +1,7 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.client.gui.options;
 
+import net.minecraft.client.gui.components.Tooltip;
+import com.NiceMan9018.AetherionCore.aetherion_core.compat.SupportReport;
 import com.NiceMan9018.AetherionCore.aetherion_core.Aetherion_core;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
 import com.NiceMan9018.AetherionCore.aetherion_core.core.GlCapabilities;
@@ -73,6 +75,8 @@ public final class AetherionOptionsScreen extends Screen {
     private static final Component VANILLA_HINT = Component.translatable("aetherion_core.options.vanilla_hint");
     private static final Component UNDO = Component.translatable("aetherion_core.options.undo");
     private static final Component APPLY = Component.translatable("aetherion_core.options.apply");
+    private static final Component COPY_REPORT = Component.translatable("aetherion_core.options.copy_report");
+    private static final Component COPIED = Component.translatable("aetherion_core.options.copied");
     private static final Component NOTHING_HOVERED = Component.translatable("aetherion_core.options.describe_hint");
     private static final Component SEARCH_SEPARATOR = Component.literal(" › ");
     private static final Component DROPDOWN_ARROW = Component.literal(" ▾");
@@ -108,6 +112,8 @@ public final class AetherionOptionsScreen extends Screen {
     private FlatButton undoButton;
     private FlatButton applyButton;
     private FlatButton doneButton;
+    @Nullable
+    private FlatButton reportButton;
 
     // Layout, recomputed in init().
     private int sideX0;
@@ -259,6 +265,14 @@ public final class AetherionOptionsScreen extends Screen {
         addRenderableWidget(search);
 
         addRenderableWidget(new FlatButton(width - PAD - 14, PAD - 2, 14, 14, Component.literal("×"), this::onClose));
+        reportButton = null;
+        if (video) {
+            reportButton = addRenderableWidget(new FlatButton(width - PAD - 14 - GAP - BUTTON_W, PAD - 2, BUTTON_W, 14, COPY_REPORT, () -> {
+                SupportReport.copy();
+                reportButton.setMessage(COPIED);
+            }));
+            reportButton.setTooltip(Tooltip.create(Component.translatable("aetherion_core.options.copy_report.about")));
+        }
 
         int total = 3 * BUTTON_W + 2 * GAP;
         int undoX = (centerX0 + centerX1) / 2 - total / 2;
@@ -321,6 +335,12 @@ public final class AetherionOptionsScreen extends Screen {
     public boolean hasOption(String id) {
         return OptionPage.find(pages, id).isPresent()
                 || pages.stream().flatMap(OptionPage::entries).anyMatch(entry -> choiceIndex(entry, id) >= 0);
+    }
+
+    /** Self-test: clicks Copy report; whether the button says so. */
+    public boolean clickReport() {
+        click(reportButton);
+        return reportButton.getMessage() == COPIED;
     }
 
     /** Self-test: clicks Done. */
@@ -402,6 +422,9 @@ public final class AetherionOptionsScreen extends Screen {
         }
         if (doneButton.getX() + doneButton.getWidth() > width - PAD || undoButton.getX() < PAD) {
             problems.add("bottom buttons leave the screen");
+        }
+        if (reportButton != null && (reportButton.getX() < width / 2 + font.width(title) / 2 || font.width(COPY_REPORT) > BUTTON_W - 4)) {
+            problems.add("the report button covers the title, or its text does not fit");
         }
         return problems;
     }

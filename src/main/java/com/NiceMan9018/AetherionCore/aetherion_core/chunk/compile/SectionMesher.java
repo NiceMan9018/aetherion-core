@@ -4,6 +4,7 @@ import com.NiceMan9018.AetherionCore.aetherion_core.chunk.FaceGroups;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainLayer;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.graph.RenderSection;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.result.MeshResult;
+import com.NiceMan9018.AetherionCore.aetherion_core.sight.SightGrid;
 import com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.TerrainFormat;
 import com.NiceMan9018.AetherionCore.aetherion_core.material.MaterialTable;
 import com.NiceMan9018.AetherionCore.aetherion_core.mixin.accessor.WeightedBakedModelAccessor;
@@ -86,6 +87,9 @@ final class SectionMesher {
         }
     }
 
+    /** The full opaque blocks of the section at work; null until there is one. */
+    private long[] opaque;
+
     MeshResult mesh(BuildTask task) {
         RenderSection section = task.section();
         RenderChunkRegion region = task.region();
@@ -100,6 +104,7 @@ final class SectionMesher {
         List<BlockEntity> local = new ArrayList<>();
         List<BlockEntity> global = new ArrayList<>();
         VisGraph visGraph = new VisGraph();
+        opaque = null;
         int minX = section.originX();
         int minY = section.originY();
         int minZ = section.originZ();
@@ -133,6 +138,8 @@ final class SectionMesher {
 
         MeshResult result = new MeshResult(section, task.version());
         result.visibility = encode(visGraph.resolve());
+        result.opaque = opaque;
+        opaque = null;
         result.blockEntities = local.isEmpty() ? List.of() : local;
         result.globalBlockEntities = global.isEmpty() ? List.of() : global;
         assemble(result, task);
@@ -144,6 +151,10 @@ final class SectionMesher {
         boolean solid = state.isSolidRender(region, pos);
         if (solid) {
             visGraph.setOpaque(pos);
+            if (opaque == null) {
+                opaque = new long[64];
+            }
+            SightGrid.setOpaque(opaque, x, y, z);
         }
         if (state.hasBlockEntity()) {
             BlockEntity blockEntity = region.getBlockEntity(pos);

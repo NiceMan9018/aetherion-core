@@ -94,6 +94,9 @@ public final class VideoOptionPages {
         // ---------------------------------------------------------------- Performance
         List<OptionEntry<?>> performance = List.of(
                 aetherionToggle("entity_culling", () -> AetherionConfig.entityCulling, AetherionConfig::setEntityCulling),
+                aetherionToggle("sight_culling", () -> AetherionConfig.sightCulling, AetherionConfig::setSightCulling),
+                aetherionToggle("decoration_culling", () -> AetherionConfig.decorationCulling, AetherionConfig::setDecorationCulling),
+                aetherionToggle("map_atlas", () -> AetherionConfig.mapAtlas, AetherionConfig::setMapAtlas),
                 aetherionToggle("leaf_culling", () -> AetherionConfig.leafCulling, AetherionConfig::setLeafCulling,
                         OptionEntry.Flag.REBUILD_CHUNKS),
                 aetherionToggle("animate_used_only", () -> AetherionConfig.animateUsedOnly, AetherionConfig::setAnimateUsedOnly),
@@ -312,7 +315,7 @@ public final class VideoOptionPages {
             values.put("biome_blend", 2);
             values.put("particle_distance", 48);
             values.put("particle_budget", 2000);
-            for (String culling : List.of("entity_culling", "leaf_culling", "occlusion_culling", "fog_culling", "face_culling",
+            for (String culling : List.of("entity_culling", "sight_culling", "decoration_culling", "map_atlas", "leaf_culling", "occlusion_culling", "fog_culling", "face_culling",
                     "particle_occlusion_culling", "tiny_particle_culling")) {
                 values.put(culling, true);
             }

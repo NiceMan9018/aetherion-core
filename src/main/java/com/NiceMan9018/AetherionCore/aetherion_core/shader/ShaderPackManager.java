@@ -3,6 +3,7 @@ package com.NiceMan9018.AetherionCore.aetherion_core.shader;
 import com.NiceMan9018.AetherionCore.aetherion_core.AetherionConfig;
 import com.NiceMan9018.AetherionCore.aetherion_core.nativepack.NativePack;
 import com.NiceMan9018.AetherionCore.aetherion_core.nativepack.NativePacks;
+import com.NiceMan9018.AetherionCore.aetherion_core.nativepack.PackManifest;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pack.ConstOverrides;
 import com.NiceMan9018.AetherionCore.aetherion_core.Aetherion_core;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pack.ProgramNames;
@@ -195,6 +196,17 @@ public final class ShaderPackManager {
             }
             if (error != null) {
                 Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+                if (PackManifest.NewerFormat.isCause(cause)) {
+                    LOGGER.error("{} needs a newer version of Aetherion: {}", name, cause.getMessage());
+                    net.minecraft.network.chat.Component message = net.minecraft.network.chat.Component.translatable(
+                            "aetherion_core.toast.pack_newer", NativePack.fileOf(name).replaceFirst("(?i)\\.zip$", ""));
+                    // Also when the game starts with it, where the report only goes to the log.
+                    net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(Minecraft.getInstance().getToasts(),
+                            net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
+                            net.minecraft.network.chat.Component.translatable("aetherion_core.toast.pack_newer.title"), message);
+                    report.accept(message.getString());
+                    return;
+                }
                 LOGGER.error("Could not load shader pack {}", name, cause);
                 report.accept("Could not load " + name + ": " + cause.getMessage());
                 return;

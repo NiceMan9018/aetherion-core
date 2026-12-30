@@ -36,7 +36,8 @@ public abstract class BufferUploaderMixin {
             target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V"))
     private static void aetherion$drawIds(VertexBuffer buffer, Matrix4f modelView, Matrix4f projection, ShaderInstance shader,
                                           Operation<Void> original, @Local(argsOnly = true) MeshData mesh) {
-        if (!PackPipelines.isPackProgram(shader)) {
+        boolean extended = PackPipelines.isPackProgram(shader);
+        if (!extended && !com.NiceMan9018.AetherionCore.aetherion_core.nativepack.NativePacks.readsMobs(shader)) {
             original.call(buffer, modelView, projection, shader);
             return;
         }
@@ -45,7 +46,7 @@ public abstract class BufferUploaderMixin {
         if (ids) {
             runs.bind(mesh.drawState().vertexCount());
         }
-        boolean mid = MidTexCoords.bind();
+        boolean mid = extended && MidTexCoords.bind();
         try {
             original.call(buffer, modelView, projection, shader);
         } finally {

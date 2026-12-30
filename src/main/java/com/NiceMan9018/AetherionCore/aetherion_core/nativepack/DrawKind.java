@@ -51,10 +51,11 @@ enum DrawKind {
                 "rendertype_translucent_moving_block", "rendertype_tripwire", "rendertype_entity_solid", "rendertype_entity_cutout",
                 "rendertype_entity_cutout_no_cull", "rendertype_entity_cutout_no_cull_z_offset", "rendertype_entity_smooth_cutout",
                 "rendertype_entity_translucent", "rendertype_entity_translucent_cull", "rendertype_item_entity_translucent_cull",
-                "rendertype_armor_cutout_no_cull", "rendertype_entity_alpha", "rendertype_entity_decal", "rendertype_entity_no_outline");
+                "rendertype_armor_cutout_no_cull", "rendertype_entity_alpha", "rendertype_entity_decal", "rendertype_entity_no_outline",
+                "rendertype_breeze_wind");
         PARTICLE.draws("particle");
         GLOW.draws("rendertype_entity_translucent_emissive", "rendertype_eyes", "rendertype_energy_swirl", "rendertype_beacon_beam",
-                "rendertype_breeze_wind", "rendertype_lightning");
+                "rendertype_lightning");
         GLINT.draws("rendertype_armor_entity_glint", "rendertype_entity_glint", "rendertype_entity_glint_direct", "rendertype_glint",
                 "rendertype_glint_translucent");
         LINES.draws("rendertype_lines");

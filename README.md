@@ -1,3 +1,5 @@
+![Aetherion Core](art/aetherion-banner.gif)
+
 # Aetherion Core
 
 A rendering engine for Minecraft 1.21.1 on NeoForge. It replaces Sodium and Iris: fast terrain, shader packs, and views into other dimensions that you can see through and walk through.
@@ -5,7 +7,7 @@ A rendering engine for Minecraft 1.21.1 on NeoForge. It replaces Sodium and Iris
 ![The Overclocked shader pack at sunset, in both of its modes](docs/images/overclocked.jpg)
 *Aetherion's own shader pack, Overclocked: Similarities on the left, Horizons on the right.*
 
-> **In development.** There is no release yet. So far it has only been tested on one Windows 11 laptop with an NVIDIA RTX 4050.
+> **In development.** There is no release yet. So far it has been tested on three graphics chips (NVIDIA, AMD and Intel), all on Windows. Linux and macOS are untested.
 
 ## What it does
 
@@ -54,7 +56,7 @@ To start the game straight from the project, run `./gradlew runClient`. It copie
 
 ## Something wrong, or an idea?
 
-Look at the [questions and known limits](FAQ.md) first. If that doesn't help, [open an issue](../../issues/new/choose). For a crash or a bug we need the crash report, the log, your versions and which mods are involved; the form tells you where to find them.
+Look at the [questions and known problems](FAQ.md) first. If that doesn't help, [open an issue](../../issues/new/choose). For a crash or a bug we need the crash report, the log, your versions and which mods are involved; the form tells you where to find them.
 
 What is new in each version is in the [changelog](CHANGELOG.md). Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 

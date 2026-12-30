@@ -42,6 +42,8 @@ public final class DeviceArena implements AutoCloseable {
     private boolean closed;
     /** Bytes held by all open arenas: the pack on/off self-test checks a closed renderer gives its memory back. */
     private static long liveBytes;
+    /** Uploads that found the ring full, for the loading measurement. */
+    public static int ringFull;
     private static int liveArenas;
 
     public static long liveBytes() {
@@ -135,6 +137,7 @@ public final class DeviceArena implements AutoCloseable {
             return;
         }
         if (ring == null || !ring.copy(target, dstOffset, src, bytes)) {
+            ringFull++;
             // The ring's part for this frame is full: through a buffer of its own, which the driver frees after the copy.
             int staging = GL45C.glCreateBuffers();
             GL45C.nglNamedBufferData(staging, bytes, src, GL15C.GL_STREAM_DRAW);

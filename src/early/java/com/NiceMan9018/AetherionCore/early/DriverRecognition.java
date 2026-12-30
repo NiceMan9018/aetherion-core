@@ -21,6 +21,10 @@ import org.slf4j.LoggerFactory;
  * through a class of its own, so without this frames cannot leave faster than about 780 a second at 1080p
  * (RTX 4050 Laptop, 2026-12-24).
  *
+ * <p>AMD's driver is the other way round: from 25.10.2 on it is reported to break mapped buffers, and with them the
+ * terrain, when it recognises Minecraft by the {@code .minecraft} folder on the command line. Where there is an AMD
+ * driver and none of NVIDIA's, it gets to see a line without it. (NVIDIA's replacement has no folder in it either.)
+ *
  * <p>Runs just before the window opens. It overwrites the text the Windows calls {@code GetCommandLineW/A}
  * return, in place and never longer than it was; the game puts the original back once its window exists
  * ({@code DriverProfile} in the mod). Nothing on disk changes. This class is loaded in ModLauncher's service
@@ -33,7 +37,12 @@ public final class DriverRecognition implements GraphicsBootstrapper {
     public static final String STATUS_KEY = "aetherion.early.driverStatus";
     static final String MINECRAFT = "net.minecraft.client.main.Main";
     static final String REPLACEMENT = "aetherion / " + MINECRAFT + " /";
-    private static final String OPTION = "nvidiaMinecraftProfile";
+    /** Nothing in it that is the game's. */
+    static final String AMD_REPLACEMENT = "aetherion";
+    static final String OPTION = "nvidiaMinecraftProfile";
+    static final String AMD_OPTION = "hideMinecraftFromAmdDriver";
+    /** Tests: {@code -Daetherion.driverRecognition=amd} as on a PC with only an AMD driver. */
+    private static final boolean AS_AMD = "amd".equals(System.getProperty("aetherion.driverRecognition"));
     private static final Logger LOGGER = LoggerFactory.getLogger("Aetherion-Early");
 
     @Override
@@ -48,11 +57,11 @@ public final class DriverRecognition implements GraphicsBootstrapper {
             status = apply(arguments);
         } catch (Throwable e) {
             // Only speed is at stake: the game must start whatever happens here.
-            LOGGER.warn("Could not let the NVIDIA driver recognise the game", e);
+            LOGGER.warn("Could not change what the graphics driver sees of the game", e);
             status = "failed: " + e;
         }
         System.setProperty(STATUS_KEY, status);
-        LOGGER.info("NVIDIA driver recognition: {}", status);
+        LOGGER.info("Graphics driver recognition: {}", status);
     }
 
     private static String apply(String[] arguments) throws Exception {
@@ -63,11 +72,13 @@ public final class DriverRecognition implements GraphicsBootstrapper {
             return "not a client";
         }
         String root = System.getenv("SystemRoot");
-        if (root == null || !Files.exists(Path.of(root, "System32", "nvapi64.dll"))) {
-            return "no NVIDIA driver";
+        boolean nvidia = root != null && Files.exists(Path.of(root, "System32", "nvapi64.dll")) && !AS_AMD;
+        if (!nvidia && (root == null || !Files.exists(Path.of(root, "System32", "atiadlxx.dll")))) {
+            return "no NVIDIA or AMD driver";
         }
+        String replacement = nvidia ? REPLACEMENT : AMD_REPLACEMENT;
         Path config = FMLPaths.CONFIGDIR.get().resolve("aetherion_core-client.toml");
-        if (Files.exists(config) && turnedOff(Files.readAllLines(config, StandardCharsets.UTF_8))) {
+        if (Files.exists(config) && turnedOff(Files.readAllLines(config, StandardCharsets.UTF_8), nvidia ? OPTION : AMD_OPTION)) {
             return "off in the config";
         }
         ModuleLayer layer = DriverRecognition.class.getModule().getLayer();
@@ -89,10 +100,10 @@ public final class DriverRecognition implements GraphicsBootstrapper {
         while (MemoryUtil.memGetByte(narrow + narrowBytes - 1) != 0) {
             narrowBytes++;
         }
-        if ((" " + MemoryUtil.memUTF16(wide) + " ").contains(" " + MINECRAFT + " ")) {
+        if (nvidia && (" " + MemoryUtil.memUTF16(wide) + " ").contains(" " + MINECRAFT + " ")) {
             return "recognised already";
         }
-        if (!fits(wideBytes, narrowBytes)) {
+        if (!fits(replacement, wideBytes, narrowBytes)) {
             return "failed: the command line is too short";
         }
         // Kept outside the Java heap, whole: put back byte for byte.
@@ -117,17 +128,17 @@ public final class DriverRecognition implements GraphicsBootstrapper {
             }
         };
         System.getProperties().put(RESTORE_KEY, restore);
-        for (int i = 0; i <= REPLACEMENT.length(); i++) {
-            char c = i < REPLACEMENT.length() ? REPLACEMENT.charAt(i) : 0;
+        for (int i = 0; i <= replacement.length(); i++) {
+            char c = i < replacement.length() ? replacement.charAt(i) : 0;
             MemoryUtil.memPutShort(wide + 2L * i, (short) c);
             MemoryUtil.memPutByte(narrow + i, (byte) c);
         }
-        return "applied";
+        return nvidia ? "applied" : "hidden from the AMD driver";
     }
 
     /** Whether the replacement and its terminator fit in both buffers (sizes with terminator). */
-    static boolean fits(int wideBytes, int narrowBytes) {
-        return wideBytes >= (REPLACEMENT.length() + 1) * 2 && narrowBytes >= REPLACEMENT.length() + 1;
+    static boolean fits(String replacement, int wideBytes, int narrowBytes) {
+        return wideBytes >= (replacement.length() + 1) * 2 && narrowBytes >= replacement.length() + 1;
     }
 
     static boolean isServer(String[] arguments) {
@@ -140,8 +151,8 @@ public final class DriverRecognition implements GraphicsBootstrapper {
     }
 
     /** The mod's config is not loaded this early, so its one line is read here. */
-    static boolean turnedOff(List<String> config) {
-        Pattern off = Pattern.compile("\\s*" + OPTION + "\\s*=\\s*false\\s*(#.*)?");
+    static boolean turnedOff(List<String> config, String option) {
+        Pattern off = Pattern.compile("\\s*" + option + "\\s*=\\s*false\\s*(#.*)?");
         return config.stream().anyMatch(line -> off.matcher(line).matches());
     }
 }

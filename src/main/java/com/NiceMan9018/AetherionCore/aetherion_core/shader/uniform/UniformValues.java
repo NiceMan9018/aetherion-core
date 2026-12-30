@@ -92,6 +92,8 @@ public final class UniformValues {
     /** Relative to the camera; w = 1 while a bolt exists. */
     public final Vector4f lightningBoltPosition = new Vector4f();
     public int biome;
+    /** Place in {@link CustomUniforms#CATEGORIES}. */
+    public int biomeCategory;
     /** 0 none, 1 rain, 2 snow. */
     public int biomePrecipitation;
     public float temperature;

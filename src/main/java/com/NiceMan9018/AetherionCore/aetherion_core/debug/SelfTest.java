@@ -85,6 +85,10 @@ public final class SelfTest {
     @Nullable
     private static final String PACK_COMPARE = System.getProperty("aetherion.packCompare");
     private static PackCompare packCompare;
+    /** {@code -PpackZoo=<pack>,<pack>}: only pictures of every block and mob under these packs (PackZoo). */
+    @Nullable
+    private static final String PACK_ZOO = System.getProperty("aetherion.packZoo");
+    private static PackZoo packZoo;
     /** {@code -PnativeTest}: only the checks of packs in Aetherion's own format (NativePackSelfTest). */
     private static final boolean NATIVE_ONLY = System.getProperty("aetherion.nativeTest") != null;
     private static NativePackSelfTest nativeTest;
@@ -179,6 +183,12 @@ public final class SelfTest {
                             withoutPlayersPack();
                             packCompare = new PackCompare(PACK_COMPARE, minecraft);
                             stage = Stage.COMPARE;
+                        } else if (PACK_ZOO != null) {
+                            clearWeather(minecraft);
+                            startAtFixedSpot(minecraft);
+                            withoutPlayersPack();
+                            packZoo = new PackZoo(PACK_ZOO, System.getProperty("aetherion.packZooSet", "all"), minecraft);
+                            stage = Stage.COMPARE;
                         } else if (NATIVE_ONLY) {
                             clearWeather(minecraft);
                             startAtFixedSpot(minecraft);
@@ -227,7 +237,7 @@ public final class SelfTest {
                     }
                 }
                 case COMPARE -> {
-                    if (packCompare.tick(minecraft)) {
+                    if (packZoo != null ? packZoo.tick(minecraft) : packCompare.tick(minecraft)) {
                         restorePlayersPack();
                         stage = Stage.DONE;
                         minecraft.stop();
@@ -387,14 +397,34 @@ public final class SelfTest {
         minecraft.player.setXRot(0.0F);
     }
 
+    /** Errors made on purpose are counted, each kind written out only a few times. */
+    private static void driverMessages() {
+        long before = com.NiceMan9018.AetherionCore.aetherion_core.compat.DriverMessages.errors();
+        LOGGER.info("[Aetherion self-test] driver messages: {} errors before the test's own", before);
+        if (!com.mojang.blaze3d.platform.GlDebug.isDebugEnabled()) {
+            LOGGER.info("[Aetherion self-test] driver messages: not checked, the context reports none (KHR_debug)");
+            return;
+        }
+        for (int i = 0; i < 1000; i++) {
+            org.lwjgl.opengl.GL11C.glEnable(0x0BAD);
+            org.lwjgl.opengl.GL11C.glGetError();
+        }
+        org.lwjgl.opengl.GL11C.glFinish();
+        long counted = com.NiceMan9018.AetherionCore.aetherion_core.compat.DriverMessages.errors() - before;
+        check("driver messages: " + counted + " of 1000 errors made on purpose counted", counted == 1000L);
+    }
+
     /** The early part ran, and whatever it changed on the command line is back. Any other machine has its own reason not to. */
     private static void driverRecognition() {
         String status = com.NiceMan9018.AetherionCore.aetherion_core.compat.DriverProfile.status();
         check("driver recognition: " + status, !status.startsWith("failed") && !status.startsWith("early part"));
-        if (status.equals("applied")) {
+        if (status.equals("applied") || status.startsWith("hidden")) {
             long address = org.lwjgl.system.JNI.callP(org.lwjgl.system.APIUtil.apiCreateLibrary("kernel32").getFunctionAddress("GetCommandLineW"));
             String line = org.lwjgl.system.MemoryUtil.memUTF16(address);
-            check("driver recognition: the command line is back (" + line.length() + " characters)", !line.startsWith("aetherion /"));
+            check("driver recognition: the command line is back (" + line.length() + " characters)", !line.startsWith("aetherion"));
+            if (!status.equals("applied")) {
+                return; // threaded submission is NVIDIA's
+            }
             org.lwjgl.opengl.GLCapabilities gl = org.lwjgl.opengl.GL.getCapabilities();
             if (gl.GL_KHR_debug || gl.OpenGL43) {
                 check("driver recognition: threaded submission is off",
@@ -415,6 +445,7 @@ public final class SelfTest {
         startAtFixedSpot(minecraft);
         withoutPlayersPack();
         driverRecognition();
+        driverMessages();
         check("dormant before any viewport", WorldContextManager.get().isDormant());
         handle = DebugViewports.open(target, RADIUS);
         check("active after opening", !WorldContextManager.get().isDormant());

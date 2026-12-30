@@ -121,6 +121,7 @@ public final class GlslPatcher {
 
     private static final Pattern VERSION = Pattern.compile("^\\s*#\\s*version\\s+(\\d+)\\s*(\\w+)?");
     private static final Pattern EXTENSION = Pattern.compile("^\\s*#\\s*extension\\s+(\\w+)\\s*:\\s*(\\w+)");
+    private static final Pattern ALIAS = Pattern.compile("^\\s*#\\s*define\\s+(\\w+)\\s+(\\w+)\\s*(?://.*|/\\*.*)?$");
     private static final Pattern DIRECTIVE = Pattern.compile("^\\s*#\\s*(\\w+)");
     /** Extensions whose features core GLSL 3.30 has. */
     private static final Set<String> CORE_EXTENSIONS = Set.of("GL_EXT_gpu_shader4", "GL_ARB_shader_texture_lod",
@@ -186,16 +187,19 @@ public final class GlslPatcher {
         int versionLine = -1;
         int declared = 110;
         boolean core = false;
+        boolean[] commented = {false};
         for (int i = 0; i < lines.length; i++) {
+            boolean inside = commented[0];
+            boolean onlyComment = onlyComment(lines[i], commented);
             Matcher m = VERSION.matcher(lines[i]);
-            if (m.find()) {
+            if (!inside && m.find()) {
                 versionLine = i;
                 declared = Integer.parseInt(m.group(1));
                 core = "core".equals(m.group(2)) || (declared >= 140 && m.group(2) == null);
                 break;
             }
-            if (!lines[i].isBlank() && !lines[i].stripLeading().startsWith("//")) {
-                break; // #version must come first
+            if (!onlyComment) {
+                break; // #version must come first, after comments at most
             }
         }
         int version = outputVersion(declared, options.maxGlslVersion());
@@ -237,6 +241,11 @@ public final class GlslPatcher {
                         continue;
                     }
                     // #define, #if, #elif: their bodies may use built-ins too.
+                    String alias = legacy ? functionAlias(line, source, used, patched) : null;
+                    if (alias != null) {
+                        body.append(alias).append('\n');
+                        continue;
+                    }
                 }
             }
             body.append(legacy ? patchLine(line, stage, declared, inComment, used, patched, identifiers) : line).append('\n');
@@ -290,6 +299,54 @@ public final class GlslPatcher {
             text = wrapDrawIds(text, stage, drawIdNames);
         }
         return new Result(text, version, patched);
+    }
+
+    /** Whether the line holds nothing but comments and spaces; {@code inComment} is carried from line to line. */
+    private static boolean onlyComment(String line, boolean[] inComment) {
+        int i = 0;
+        while (i < line.length()) {
+            if (inComment[0]) {
+                int end = line.indexOf("*/", i);
+                if (end < 0) {
+                    return true;
+                }
+                inComment[0] = false;
+                i = end + 2;
+            } else if (line.startsWith("//", i)) {
+                return true;
+            } else if (line.startsWith("/*", i)) {
+                inComment[0] = true;
+                i += 2;
+            } else if (Character.isWhitespace(line.charAt(i))) {
+                i++;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * {@code #define FILTER texture} with {@code FILTER(...)} called somewhere: another name for the function
+     * (Photon). Without brackets behind it, the word would be taken for the old sampler {@code texture}, and
+     * {@code texture2D} would stay. Returns the line to write, or null when it is something else.
+     */
+    @javax.annotation.Nullable
+    private static String functionAlias(String line, String source, Set<String> used, Set<String> patched) {
+        Matcher alias = ALIAS.matcher(line);
+        if (!alias.find()) {
+            return null;
+        }
+        String function = alias.group(2);
+        String mapped = function.equals("texture") ? function : FUNCTIONS.get(function);
+        if (mapped == null || !Pattern.compile("\\b" + alias.group(1) + "\\s*\\(").matcher(source).find()) {
+            return null;
+        }
+        if (!mapped.equals(function)) {
+            used.add(function);
+            patched.add(function);
+        }
+        return "#define " + alias.group(1) + " " + mapped;
     }
 
     // ---- per-vertex draw ids (Phase 7.3) -------------------------------------------------------
@@ -938,6 +995,11 @@ public final class GlslPatcher {
     public static final String ALPHA_TEST_UNIFORM = "aetherion_alphaTest";
     private static final Pattern LOCATION_ZERO_OUTPUT = Pattern.compile(
             "layout\\s*\\(\\s*location\\s*=\\s*0\\s*\\)\\s*out\\s+(?:(?:highp|mediump|lowp)\\s+)?vec4\\s+(\\w+)\\s*(\\[)?");
+    private static final Pattern LOCATION_ZERO_LINE = Pattern.compile(
+            "layout\\s*\\(\\s*location\\s*=\\s*0\\s*\\)\\s*out\\s+(?:(?:highp|mediump|lowp)\\s+)?(\\w+)\\s+(\\w+)\\s*(\\[)?[^;\\n]*;");
+    /** Stands for the output at location 0 of the branch that is compiled. */
+    private static final String ALPHA_OUTPUT = "aetherion_alphaOutput";
+    private static final Pattern OWN_TEST = Pattern.compile("\\b(?:discard|alphaTestRef)\\b");
     private static final Pattern ANY_OUTPUT = Pattern.compile(
             "(?m)^\\s*(?:layout\\s*\\([^)]*\\)\\s*)?out\\s+(?:(?:highp|mediump|lowp)\\s+)?(\\w+)\\s+(\\w+)\\s*(\\[)?");
 
@@ -974,12 +1036,24 @@ public final class GlslPatcher {
      * texel of a glyph quad or hat layer as an opaque G-buffer pixel. The pack's {@code main} is
      * renamed and a new {@code main} calls it, then discards when location 0's alpha is below
      * {@value #ALPHA_TEST_UNIFORM}, which the draw sets from the vanilla shader it replaces (below 0:
-     * no test). Returns the source unchanged when location 0 cannot be found.
+     * no test). Returns the source unchanged when location 0 cannot be found, and for a program that names its
+     * own outputs and discards itself: what it writes there need not be a colour. Photon packs the light level
+     * into that alpha, so everything without sky light was thrown away (flames, mobs in caves; 2026-12-29).
      */
     public static String injectAlphaTest(String patchedFragment) {
         String output = locationZeroOutput(patchedFragment);
-        if (output == null) {
+        boolean legacy = output != null && output.startsWith("aetherion_FragData");
+        if (output == null || !legacy && OWN_TEST.matcher(patchedFragment).find()) {
             return patchedFragment;
+        }
+        // Several outputs at location 0 sit in different #if branches (Photon): each names itself in its
+        // branch, and only one with an alpha can be tested.
+        boolean branches = !legacy && LOCATION_ZERO_LINE.matcher(patchedFragment).results().count() > 1;
+        if (branches) {
+            output = ALPHA_OUTPUT;
+            patchedFragment = LOCATION_ZERO_LINE.matcher(patchedFragment).replaceAll(m -> Matcher.quoteReplacement(
+                    m.group(1).equals("vec4") ? m.group() + "\n#define " + ALPHA_OUTPUT + " " + m.group(2) + (m.group(3) != null ? "[0]" : "") + "\n"
+                            : m.group()));
         }
         StringBuilder out = new StringBuilder(patchedFragment.length() + 256);
         boolean[] inComment = {false};
@@ -994,7 +1068,9 @@ public final class GlslPatcher {
         out.append("\n// ---- Aetherion alpha test ----\n")
                 .append("uniform float ").append(ALPHA_TEST_UNIFORM).append(";\n")
                 .append("void main() {\n    aetherion_alphaMain();\n")
-                .append("    if (").append(output).append(".a < ").append(ALPHA_TEST_UNIFORM).append(") discard;\n}\n");
+                .append(branches ? "#ifdef " + ALPHA_OUTPUT + "\n" : "")
+                .append("    if (").append(output).append(".a < ").append(ALPHA_TEST_UNIFORM).append(") discard;\n")
+                .append(branches ? "#endif\n" : "").append("}\n");
         return out.toString();
     }
 

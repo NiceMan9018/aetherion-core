@@ -63,6 +63,11 @@ void main() {
     s.material = kind.x;
     bool shimmers = kind.x >= MATERIAL_ENTITY && kind.y > 0u;
     s.emission = shimmers ? 0.0 : float(kind.y) / 255.0;
+    if (kind.x == MATERIAL_ENTITY && !shimmers && s.light.x > 0.985) {
+        // Mobs the game draws without any shade, like glow squids: only what is bright in them shines, the rest is lit.
+        s.light.x = 0.66;
+        s.emission = 0.7 * smoothstep(0.50, 0.90, max(color.r, max(color.g, color.b)));
+    }
     s.gathered = 1.0;
     if (frame.eyeMedium == 1 && s.light.y < 0.95) {
         s.gathered = 0.55 + 2.2 * caustics(worldPlace(s.position).xz - frame.lightDirection.xz * 3.0);

@@ -27,6 +27,10 @@ public final class CustomUniforms {
     /** Biome precipitation constants of the expression language. */
     private static final Map<String, Integer> PRECIPITATION = Map.of("PPT_NONE", 0, "PPT_RAIN", 1, "PPT_SNOW", 2);
 
+    /** The {@code CAT_*} constants {@code biome_category} is compared with; a constant's value is its place. */
+    public static final List<String> CATEGORIES = List.of("NONE", "TAIGA", "EXTREME_HILLS", "JUNGLE", "MESA", "PLAINS", "SAVANNA",
+            "ICY", "THE_END", "BEACH", "FOREST", "OCEAN", "DESERT", "RIVER", "SWAMP", "MUSHROOM", "NETHER", "MOUNTAIN", "UNDERGROUND");
+
     private record Definition(boolean uniform, String type, String name, String expression) {
         int size() {
             return switch (type) {
@@ -149,6 +153,9 @@ public final class CustomUniforms {
         Integer precipitation = PRECIPITATION.get(name);
         if (precipitation != null) {
             return UniformExpression.constant(precipitation);
+        }
+        if (name.startsWith("CAT_") && CATEGORIES.contains(name.substring(4))) {
+            return UniformExpression.constant(CATEGORIES.indexOf(name.substring(4)));
         }
         if (name.startsWith("BIOME_")) {
             // Unknown biome (another version's, or a mod's that is absent): -1 never matches.

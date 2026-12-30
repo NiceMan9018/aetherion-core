@@ -60,6 +60,10 @@ final class UploadSelfTest {
     private final boolean savedStreamed = AetherionConfig.streamedUploads;
     private final boolean savedFastQuads = AetherionConfig.fastQuadWriting;
     private final boolean savedBatches = AetherionConfig.batchEntities;
+    private final boolean savedDecorations = AetherionConfig.decorationCulling;
+    private final boolean savedMaps = AetherionConfig.mapAtlas;
+    private final List<UUID> frames = new ArrayList<>();
+    private static final int FRAMES = 12;
     private static final int MOBS = 12;
     private final List<UUID> stands = new ArrayList<>();
     /** Loose dropped items removed around the stands (reported with the comparison). */
@@ -104,6 +108,8 @@ final class UploadSelfTest {
                 AetherionConfig.streamedUploads = true;
                 AetherionConfig.fastQuadWriting = true;
                 AetherionConfig.batchEntities = true;
+                AetherionConfig.decorationCulling = true;
+                AetherionConfig.mapAtlas = true;
                 capture = Capture.WAIT;
             }
             case WAIT -> {
@@ -114,6 +120,8 @@ final class UploadSelfTest {
                     AetherionConfig.streamedUploads = false;
                     AetherionConfig.fastQuadWriting = false;
                     AetherionConfig.batchEntities = false;
+                    AetherionConfig.decorationCulling = false;
+                    AetherionConfig.mapAtlas = false;
                     capture = Capture.ARMED;
                 }
             }
@@ -214,11 +222,14 @@ final class UploadSelfTest {
             AetherionConfig.streamedUploads = false;
             AetherionConfig.fastQuadWriting = false;
             AetherionConfig.batchEntities = false;
+            AetherionConfig.decorationCulling = false;
+            AetherionConfig.mapAtlas = false;
         } else if (ticks == 40) {
             ImmediateUploads.streamedDraws = 0;
             ImmediateUploads.fallbackDraws = 0;
             ImmediateUploads.ringIndexDraws = 0;
             EntityBatches.draws = EntityBatches.changes = 0;
+            com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut = com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept = 0;
             if (!listening) {
                 listening = true;
                 net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(UploadSelfTest::onFrame);
@@ -244,7 +255,15 @@ final class UploadSelfTest {
                     differing, total, clearedItems), differing <= total / 10000);
             check.accept(String.format(Locale.ROOT, "uploads: mobs are drawn together (%d batches, %d changes of texture)", EntityBatches.draws,
                     EntityBatches.changes), EntityBatches.draws > 0 && EntityBatches.changes > EntityBatches.draws * 3 / 2);
-            if (org.lwjgl.opengl.GL.getCapabilities().OpenGL45) {
+            int framesThere = 0;
+            for (UUID id : frames) {
+                framesThere += clientEntity(minecraft, id) != null ? 1 : 0;
+            }
+            check.accept(String.format(Locale.ROOT, "uploads: faces of item frames and items that point away are left out (%d of %d frames there; %d faces left out, %d kept)",
+                            framesThere, FRAMES, com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut, com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept),
+                    framesThere == FRAMES && com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut > 0 && com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept > 0);
+            check.accept(String.format(Locale.ROOT, "uploads: maps share a texture (%d in use)", com.NiceMan9018.AetherionCore.aetherion_core.gpu.texture.MapAtlas.pages()), com.NiceMan9018.AetherionCore.aetherion_core.gpu.texture.MapAtlas.pages() == 1);
+            if (org.lwjgl.opengl.GL.getCapabilities().OpenGL45 && com.NiceMan9018.AetherionCore.aetherion_core.core.MappedMemory.works()) {
                 check.accept(String.format(Locale.ROOT, "uploads: immediate draws read the stream ring (%d streamed, %d with sorted indices, %d fell back; %s)",
                                 ImmediateUploads.streamedDraws, ImmediateUploads.ringIndexDraws, ImmediateUploads.fallbackDraws, ImmediateUploads.describe()),
                         ImmediateUploads.streamedDraws > 0 && ImmediateUploads.ringIndexDraws > 0 && ImmediateUploads.fallbackDraws == 0);
@@ -269,6 +288,8 @@ final class UploadSelfTest {
         AetherionConfig.streamedUploads = savedStreamed;
         AetherionConfig.fastQuadWriting = savedFastQuads;
         AetherionConfig.batchEntities = savedBatches;
+        AetherionConfig.decorationCulling = savedDecorations;
+        AetherionConfig.mapAtlas = savedMaps;
         if (savedClouds != null) {
             minecraft.options.cloudStatus().set(savedClouds);
             savedClouds = null;
@@ -276,6 +297,8 @@ final class UploadSelfTest {
         MinecraftServer server = minecraft.getSingleplayerServer();
         if (server != null && !stands.isEmpty()) {
             List<UUID> ids = new ArrayList<>(stands);
+            ids.addAll(frames);
+            frames.clear();
             server.execute(() -> server.getAllLevels().forEach(level -> {
                 for (UUID id : ids) {
                     Entity entity = level.getEntity(id);
@@ -285,6 +308,40 @@ final class UploadSelfTest {
                 }
             }));
             stands.clear();
+        }
+    }
+
+    /** Frames in the air with maps, items, blocks and nothing, turned to every side: some are seen from behind. */
+    private void spawnFrames(ServerLevel level, Vec3 cameraPos, Vec3 forward, Vec3 right) {
+        for (int i = 0; i < FRAMES; i++) {
+            Vec3 at = cameraPos.add(forward.scale(4.5)).add(right.scale(i % 6 - 2.5)).add(0.0, 1.0 + i / 6, 0.0);
+            var frame = new net.minecraft.world.entity.decoration.ItemFrame(level, net.minecraft.core.BlockPos.containing(at),
+                    net.minecraft.core.Direction.from2DDataValue(i));
+            ItemStack stack = switch (i % 3) {
+                case 0 -> new ItemStack(i % 2 == 0 ? Items.DIAMOND_SWORD : Items.OAK_STAIRS);
+                case 1 -> new ItemStack(Items.FILLED_MAP);
+                default -> i % 2 == 0 ? ItemStack.EMPTY : new ItemStack(Items.RED_STAINED_GLASS);
+            };
+            if (stack.is(Items.FILLED_MAP)) {
+                // The same ids every time: they are saved with the world.
+                var id = new net.minecraft.world.level.saveddata.maps.MapId(9100 + i);
+                var map = net.minecraft.world.level.saveddata.maps.MapItemSavedData.createFresh(at.x, at.z, (byte) 0, true, false, level.dimension());
+                for (int x = 0; x < 128; x++) {
+                    for (int z = 0; z < 128; z++) {
+                        map.setColor(x, z, (byte) (4 + (x / 8 + z / 8 * 16 + i) % 200));
+                    }
+                }
+                level.setMapData(id, map);
+                stack.set(net.minecraft.core.component.DataComponents.MAP_ID, id);
+            }
+            frame.setItem(stack, false);
+            // "Fixed": needs no wall behind it.
+            var tag = new net.minecraft.nbt.CompoundTag();
+            frame.addAdditionalSaveData(tag);
+            tag.putBoolean("Fixed", true);
+            frame.readAdditionalSaveData(tag);
+            level.addFreshEntity(frame);
+            frames.add(frame.getUUID());
         }
     }
 
@@ -309,6 +366,7 @@ final class UploadSelfTest {
                     new net.minecraft.world.phys.AABB(centre, centre).inflate(8.0));
             loose.forEach(Entity::discard);
             clearedItems = loose.size();
+            spawnFrames(level, cameraPos, forward, right);
             for (int i = 0; i < 2; i++) {
                 Vec3 at = cameraPos.add(forward.scale(3.5)).add(right.scale(i == 0 ? -0.8 : 0.8));
                 int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(at.x), Mth.floor(at.z));

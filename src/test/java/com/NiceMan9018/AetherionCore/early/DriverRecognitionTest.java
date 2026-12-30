@@ -9,23 +9,31 @@ import org.junit.jupiter.api.Test;
 class DriverRecognitionTest {
     @Test
     void readsItsLineOfTheConfig() {
-        assertTrue(DriverRecognition.turnedOff(List.of("#nvidiaMinecraftProfile = true", "nvidiaMinecraftProfile = false")));
-        assertTrue(DriverRecognition.turnedOff(List.of("  nvidiaMinecraftProfile=false # mine")));
-        assertFalse(DriverRecognition.turnedOff(List.of("#nvidiaMinecraftProfile = false", "nvidiaMinecraftProfile = true")));
-        assertFalse(DriverRecognition.turnedOff(List.of()));
+        assertTrue(DriverRecognition.turnedOff(List.of("#nvidiaMinecraftProfile = true", "nvidiaMinecraftProfile = false"), DriverRecognition.OPTION));
+        assertTrue(DriverRecognition.turnedOff(List.of("  nvidiaMinecraftProfile=false # mine"), DriverRecognition.OPTION));
+        assertFalse(DriverRecognition.turnedOff(List.of("#nvidiaMinecraftProfile = false", "nvidiaMinecraftProfile = true"), DriverRecognition.OPTION));
+        assertFalse(DriverRecognition.turnedOff(List.of(), DriverRecognition.OPTION));
     }
 
     @Test
     void neverWritesPastTheOriginal() {
         int length = DriverRecognition.REPLACEMENT.length() + 1;
-        assertTrue(DriverRecognition.fits(length * 2, length));
-        assertFalse(DriverRecognition.fits(length * 2 - 2, length));
-        assertFalse(DriverRecognition.fits(length * 2, length - 1));
+        assertTrue(DriverRecognition.fits(DriverRecognition.REPLACEMENT, length * 2, length));
+        assertFalse(DriverRecognition.fits(DriverRecognition.REPLACEMENT, length * 2 - 2, length));
+        assertFalse(DriverRecognition.fits(DriverRecognition.REPLACEMENT, length * 2, length - 1));
     }
 
     @Test
     void theDriverSeesTheClassAsAWordOfItsOwn() {
         assertTrue((" " + DriverRecognition.REPLACEMENT + " ").contains(" net.minecraft.client.main.Main "));
+    }
+
+    @Test
+    void theAmdDriverSeesNothingOfTheGame() {
+        assertFalse(DriverRecognition.AMD_REPLACEMENT.toLowerCase(java.util.Locale.ROOT).contains("minecraft"));
+        assertFalse(DriverRecognition.REPLACEMENT.contains("/.minecraft") || DriverRecognition.REPLACEMENT.contains("\\.minecraft"));
+        assertTrue(DriverRecognition.turnedOff(List.of("hideMinecraftFromAmdDriver = false"), DriverRecognition.AMD_OPTION));
+        assertFalse(DriverRecognition.turnedOff(List.of("nvidiaMinecraftProfile = false"), DriverRecognition.AMD_OPTION));
     }
 
     @Test

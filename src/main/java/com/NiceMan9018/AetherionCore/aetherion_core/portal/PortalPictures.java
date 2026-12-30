@@ -218,7 +218,7 @@ public final class PortalPictures {
             fogRange = GL20C.glGetUniformLocation(id, "u_Fog");
             GL30C.glBindVertexArray(vertexArray);
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertexBuffer);
-            GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, 12L * Float.BYTES, GL15C.GL_DYNAMIC_DRAW);
+            GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, (long) PortalProgram.MAX_CORNERS * 3 * Float.BYTES, GL15C.GL_DYNAMIC_DRAW);
             GL20C.glEnableVertexAttribArray(0);
             GL20C.glVertexAttribPointer(0, 3, GL11C.GL_FLOAT, false, 3 * Float.BYTES, 0L);
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
@@ -239,7 +239,7 @@ public final class PortalPictures {
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vertexBuffer);
             GL15C.glBufferSubData(GL15C.GL_ARRAY_BUFFER, 0L, corners);
             GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
-            GL11C.glDrawArrays(GL11C.GL_TRIANGLE_FAN, 0, 4);
+            GL11C.glDrawArrays(GL11C.GL_TRIANGLE_FAN, 0, corners.length / 3);
             GlStateManager._bindTexture(0);
             GlStateManager._glUseProgram(0);
             PortalProgram.restoreVanillaState();

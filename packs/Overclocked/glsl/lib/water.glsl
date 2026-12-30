@@ -80,8 +80,12 @@ vec3 waterColor(vec3 position, vec3 flat_, vec3 tint, vec2 light, vec3 ripples) 
         vec4 seen = vec4(0.0);
 #endif
         // What it mirrors is as hazy as what one sees directly, and the way to it takes nothing from that.
-        vec3 deep = waterHaze() * exp(min(max(distance - wayToEntry(direction), 0.0), 60.0) * WATER_LOSS);
-        return mix(ground * vec3(0.80, 0.95, 1.0), mix(deep, seen.rgb, seen.a * 0.35), mirror);
+        float way = max(distance - wayToEntry(direction), 0.0);
+        vec3 kept = exp(min(way, 60.0) * WATER_LOSS);
+        // By way of the mirror it is further than it looks: far off only haze is left, or the end of the ground would be a
+        // straight edge across the picture.
+        float share = seen.a * 0.35 * exp(-way * 0.06);
+        return mix(ground * vec3(0.80, 0.95, 1.0), mix(waterHaze(), seen.rgb, share) * kept, mirror);
     }
 
     vec3 there = worldPosition(to, shifted);
@@ -91,15 +95,17 @@ vec3 waterColor(vec3 position, vec3 flat_, vec3 tint, vec2 light, vec3 ripples) 
     vec3 loses = vec3(0.25, 0.135, 0.075) / max(kind, vec3(0.35));
     if (light.y > 0.3) {
         float bright = caustics(worldPlace(there).xz - frame.lightDirection.xz * way * 0.4);
-        ground *= 1.0 + (1.5 * bright - 0.12) * exp(-way * 0.22) * smoothstep(0.0, 0.7, way) * frame.sunIsLight * (1.0 - frame.rain);
+        ground *= 1.0 + (0.22 * bright - 0.02) * exp(-way * 0.22) * smoothstep(0.0, 0.7, way) * frame.sunIsLight * (1.0 - frame.rain);
     }
     vec3 above = skyColor(vec3(0.0, 1.0, 0.0)) * 0.8 + airColor(-direction) * 0.4;
     vec3 inside = (directLight() * (0.25 + 0.75 * shadow) * max(frame.lightDirection.y, 0.1) * 0.5 + above) * light.y * light.y;
     inside = (inside + TORCH_LIGHT * light.x * light.x * light.x * 0.25 + 0.004) * vec3(0.029, 0.047, 0.076) * kind;
-    vec3 body = ground * vec3(0.52, 0.76, 0.95) * exp(-(way + 0.9) * loses) + inside * (1.0 - exp(-(way + 0.5) * vec3(0.24, 0.26, 0.28)));
+    // Shallow water is clear like glass, its blue comes with the depth.
+    vec3 clear = mix(vec3(0.77, 0.90, 0.97), vec3(0.52, 0.76, 0.95) * exp(-0.65 * loses), 1.0 - exp(-way * 0.45));
+    vec3 body = ground * clear * exp(-(way + 0.25) * loses) + inside * (1.0 - exp(-(way + 0.5) * vec3(0.24, 0.26, 0.28)));
 
-    body *= 1.0 + 0.6 * (ripples.z - 0.15);
-    body += (directLight() * shadow * max(frame.lightDirection.y, 0.0) * 0.4 + above) * light.y * light.y * 0.13 * smoothstep(0.2, 1.0, ripples.z);
+    body *= 1.0 + 0.2 * (ripples.z - 0.15);
+    body += (directLight() * shadow * max(frame.lightDirection.y, 0.0) * 0.4 + above) * light.y * light.y * 0.02 * smoothstep(0.2, 1.0, ripples.z);
 
     // Between waves a flat look meets less of the mirror (Bruneton, Neyret and Holzschuch 2010).
     float mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0) * (1.0 / 1.1);

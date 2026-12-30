@@ -46,7 +46,7 @@ public final class SearchAhead {
 
     /** One frame's share, for a camera that stays in its section this frame. {@code lastCells}: size of a full search. {@code stamps} gives each search its stamp. */
     public void step(Vec3 camera, long now, int radius, int minSectionY, int sectionCount, boolean occlusion, int lastCells,
-                     OcclusionGraph.SectionSource sections, LongSupplier stamps) {
+                     OcclusionGraph.SectionSource sections, CameraSpace.Blocks blocks, LongSupplier stamps) {
         follow(camera, now);
         double time = LEAD;
         int axis = -1;
@@ -76,6 +76,11 @@ public final class SearchAhead {
             active = true;
             searched = false;
             complete = false;
+            if (blocks == null) {
+                graph.space.clear();
+            } else {
+                graph.space.fill(nx, ny, nz, Mth.floor(camera.x), Mth.floor(camera.y), Mth.floor(camera.z), blocks);
+            }
             graph.begin(nx, ny, nz, radius, minSectionY, sectionCount, occlusion, sections, found);
         }
         if (!complete) {
@@ -90,7 +95,8 @@ public final class SearchAhead {
     public ObjectArrayList<RenderSection> take(Vec3 camera, long now, int x, int y, int z, int radius, boolean occlusion,
                                                ObjectArrayList<RenderSection> spare, LongSupplier stamps) {
         follow(camera, now);
-        boolean usable = isFor(x, y, z, radius, occlusion) && now - since <= KEEP_NANOS;
+        boolean usable = isFor(x, y, z, radius, occlusion) && now - since <= KEEP_NANOS
+                && (!graph.space.valid() || graph.space.holds(Mth.floor(camera.x), Mth.floor(camera.y), Mth.floor(camera.z)));
         active = false;
         if (!usable) {
             return null;
@@ -110,6 +116,16 @@ public final class SearchAhead {
             searched = true;
             groups.begin(found, stamps.getAsLong());
         }
+    }
+
+    /** What was found may no longer hold: blocks around the camera changed. */
+    public void forget() {
+        active = false;
+    }
+
+    /** The camera's space the last search went out from. */
+    public CameraSpace space() {
+        return graph.space;
     }
 
     /** Places the last search looked at. */

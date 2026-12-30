@@ -374,9 +374,31 @@ final class PackShaderInstance extends ShaderInstance {
             GL11C.glEnable(GL11C.GL_BLEND);
             GL14C.glBlendFuncSeparate(blend[0], blend[1], blend[2], blend[3]);
         }
+        applyTargetBlends(drawState, drawTargets);
+    }
+
+    /**
+     * What {@code blend.<program>.<buffer>} says, on the draw buffers those targets sit in. Factors per buffer
+     * need OpenGL 4.0 or an extension; without, the last one's factors count for all buffers that blend.
+     */
+    static void applyTargetBlends(ProgramDrawState drawState, int[] drawTargets) {
         for (int i = 0; i < drawTargets.length; i++) {
             if (drawState.offTargets().contains(drawTargets[i])) {
                 GL30C.glDisablei(GL11C.GL_BLEND, i);
+                continue;
+            }
+            int[] own = drawState.targetBlends().get(drawTargets[i]);
+            if (own == null) {
+                continue;
+            }
+            GL30C.glEnablei(GL11C.GL_BLEND, i);
+            var caps = org.lwjgl.opengl.GL.getCapabilities();
+            if (caps.OpenGL40) {
+                org.lwjgl.opengl.GL40C.glBlendFuncSeparatei(i, own[0], own[1], own[2], own[3]);
+            } else if (caps.GL_ARB_draw_buffers_blend) {
+                org.lwjgl.opengl.ARBDrawBuffersBlend.glBlendFuncSeparateiARB(i, own[0], own[1], own[2], own[3]);
+            } else {
+                GL14C.glBlendFuncSeparate(own[0], own[1], own[2], own[3]);
             }
         }
     }

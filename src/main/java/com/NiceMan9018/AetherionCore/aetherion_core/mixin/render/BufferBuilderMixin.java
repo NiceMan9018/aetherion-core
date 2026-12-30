@@ -20,12 +20,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * vertex the draw ids change ({@link DrawIdRuns#markOpen}); its mesh carries them to the draw.
  */
 @Mixin(BufferBuilder.class)
-public abstract class BufferBuilderMixin implements DrawIdRuns.Holder {
+public abstract class BufferBuilderMixin implements DrawIdRuns.Holder, com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.Facing {
     @Shadow
     private int vertices;
 
     @Unique
     private DrawIdRuns aetherion$runs;
+
+    @Unique
+    private boolean aetherion$culled;
+
+    @Override
+    public boolean aetherion$culled() {
+        return aetherion$culled;
+    }
+
+    @Override
+    public void aetherion$setCulled() {
+        aetherion$culled = true;
+    }
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void aetherion$openIds(ByteBufferBuilder buffer, VertexFormat.Mode mode, VertexFormat format, CallbackInfo ci) {

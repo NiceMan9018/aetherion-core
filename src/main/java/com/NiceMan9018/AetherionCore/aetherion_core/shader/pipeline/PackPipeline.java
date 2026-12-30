@@ -174,6 +174,9 @@ final class PackPipeline implements AutoCloseable {
 
     int compiled;
     final List<String> failed = new ArrayList<>();
+    /** The newest GLSL version a full-screen program that failed asks for, when this context has only an older one; else 0. */
+    int neededGlsl;
+    private static final java.util.regex.Pattern GLSL_VERSION = java.util.regex.Pattern.compile("(?m)^\\s*#\\s*version\\s+(\\d+)");
 
     /** What is read out of the pack's texts for a pipeline: takes up to some hundred ms for a big pack, on any thread. */
     record Analysis(UniformValues values, boolean multiWorld, CustomUniforms custom, TargetSettings targets, ShadowSettings shadow,
@@ -312,6 +315,10 @@ final class PackPipeline implements AutoCloseable {
                 compiled++;
             } catch (IllegalStateException e) {
                 failed.add(source.name());
+                var version = GLSL_VERSION.matcher(source.fragment().text());
+                if (version.find() && Integer.parseInt(version.group(1)) > maxGlslVersion(pack)) {
+                    neededGlsl = Math.max(neededGlsl, Integer.parseInt(version.group(1)));
+                }
                 if (failed.size() <= 3) {
                     LOGGER.warn("[{}] {}", pack.name(), e.getMessage());
                 } else if (failed.size() == 4) {

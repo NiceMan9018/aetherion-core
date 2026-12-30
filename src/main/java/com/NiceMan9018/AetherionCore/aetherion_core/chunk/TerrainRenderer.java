@@ -13,6 +13,7 @@ import com.NiceMan9018.AetherionCore.aetherion_core.chunk.compile.BuildTarget;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.compile.BuildTask;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.compile.MeshWorkerPool;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.compile.TranslucentOrder;
+import com.NiceMan9018.AetherionCore.aetherion_core.chunk.graph.CameraSpace;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.graph.OcclusionGraph;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.graph.RegionGroups;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.graph.RenderRegion;
@@ -74,6 +75,19 @@ import org.slf4j.Logger;
 public final class TerrainRenderer implements BuildTarget, AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long UPLOAD_BUDGET_NANOS = 3_000_000L;
+    /**
+     * Work per frame grows with the time a frame takes, or a slow graphics card also loads slowly: at 24 FPS
+     * the threads idled most of the time with a fixed number of sections per frame (Radeon 740M, 2026-12-29).
+     * Uploads get an eighth of the frame, and each thread {@link #SECTIONS_PER_THREAD} sections for every
+     * {@link #USUAL_FRAME_NANOS} of it, within limits, so a single long frame does not cause the next.
+     */
+    private static final long LONGEST_FRAME_NANOS = 50_000_000L;
+    private static final long USUAL_FRAME_NANOS = 16_000_000L;
+    private static final int SECTIONS_PER_THREAD = 3;
+    /** Handing sections to the threads (copying their blocks) takes no longer than this per frame. */
+    private static final long HAND_OUT_NANOS = 4_000_000L;
+    /** More finished sections waiting than this many frames can upload: no new ones for now. */
+    private static final int QUEUED_PER_THREAD = 48;
     private static final long GRAPH_REFRESH_NANOS = 50_000_000L;
     private static final int SEARCH_FRAMES = 4;
     private static final int MIN_SEARCH_CELLS = 4096;
@@ -178,6 +192,21 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
 
     private final Object resultLock = new Object();
     private final ArrayDeque<MeshResult> results = new ArrayDeque<>();
+    private final long created = System.nanoTime();
+    private final int ringFullAtStart = com.NiceMan9018.AetherionCore.aetherion_core.gpu.buffer.DeviceArena.ringFull;
+    private long lastLoaded = created;
+    /** Between the last two frames, at most {@link #LONGEST_FRAME_NANOS}. */
+    private long frameNanos;
+    private long lastUploadStart;
+    private long loadingNanos;
+    private final it.unimi.dsi.fastutil.longs.LongArrayList loadingFrameTimes = new it.unimi.dsi.fastutil.longs.LongArrayList();
+    private long waitedNanos;
+    private long handOutNanos;
+    private long longestHandOut;
+    private int handOuts;
+    private long loadedBytes;
+    private int loadedSections;
+    private int loadingFrames;
     private volatile boolean closed;
     private final AtomicInteger inFlight = new AtomicInteger();
 
@@ -244,6 +273,9 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         public long graphSearches;
         /** Entities that passed the frustum test but sit only in sections the occlusion search did not reach (7.4). */
         public int entitiesOccluded;
+        /** Hidden by walls in sections that are in view (sight lines). */
+        public int entitiesBehindWalls;
+        public int blockEntitiesBehindWalls;
     }
 
     /** Stamp of the last occlusion search, as written into {@link RenderSection#searchStamp}. */
@@ -256,6 +288,8 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         return section.searchStamp >= searchStamp;
     }
 
+    /** Entity ids hidden by {@link #entityBehindWalls} this frame (self-test). */
+    public final it.unimi.dsi.fastutil.ints.IntOpenHashSet behindWallsIds = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     /** Entity ids hidden by {@link #entityOccluded} this frame (self-test). */
     public final it.unimi.dsi.fastutil.ints.IntOpenHashSet occludedEntityIds = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
 
@@ -363,6 +397,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
 
     public void becomeSecondary(LevelRenderer renderer) {
         levelRenderer = renderer;
+        sightGrid = null; // made again when it is the player's world
         limitedSince = lastTrim = System.nanoTime(); // all of it was in use until now
         for (RenderSection section : withGlobal) {
             renderer.updateGlobalBlockEntities(List.of(), section.globalBlockEntities);
@@ -496,8 +531,66 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         Vec3 origin = com.NiceMan9018.AetherionCore.aetherion_core.portal.PortalRenderer.searchOrigin(camera.getPosition());
         BlockPos eye = BlockPos.containing(origin);
         boolean eyeInSolid = (spectator || origin != camera.getPosition()) && level.getBlockState(eye).isSolidRender(level, eye);
-        beginFrame(camera.getPosition(), origin, frustum, !eyeInSolid, minecraft.options.getEffectiveRenderDistance(),
-                vanillaFog.captureVanilla());
+        int radius = minecraft.options.getEffectiveRenderDistance();
+        beginFrame(camera.getPosition(), origin, frustum, !eyeInSolid, radius, vanillaFog.captureVanilla());
+        // Through an opening the lines would start on the wrong side of it.
+        boolean lines = AetherionConfig.sightCulling && lastOcclusion && origin == camera.getPosition();
+        if (lines) {
+            prepareSight(radius);
+        }
+        if (sightGrid != null) {
+            sight.beginFrame(sightGrid, origin.x, origin.y, origin.z, lines);
+        }
+    }
+
+    /** The opaque blocks around the camera, only kept for the player's world and while they are used. */
+    @Nullable
+    private com.NiceMan9018.AetherionCore.aetherion_core.sight.SightGrid sightGrid;
+    private int sightRadius;
+    private final com.NiceMan9018.AetherionCore.aetherion_core.sight.SightCulling sight = new com.NiceMan9018.AetherionCore.aetherion_core.sight.SightCulling();
+
+    private void prepareSight(int radius) {
+        if (sightGrid != null && sightRadius == radius) {
+            return;
+        }
+        sightRadius = radius;
+        sightGrid = new com.NiceMan9018.AetherionCore.aetherion_core.sight.SightGrid(radius, level.getMinSection(), level.getSectionsCount());
+        for (RenderSection section : sections.values()) {
+            if (section.built) {
+                sightGrid.put(section.x, section.y, section.z, section.opaque);
+            }
+        }
+    }
+
+    /** Walls hide this entity, though not the section it is in. Only for the player's own view of the world. */
+    public boolean entityBehindWalls(net.minecraft.world.entity.Entity entity) {
+        if (sightGrid == null || !mayHide(entity)) {
+            return false;
+        }
+        net.minecraft.world.phys.AABB box = entity.getBoundingBoxForCulling();
+        if (!sight.hidden((com.NiceMan9018.AetherionCore.aetherion_core.sight.SightTarget) entity, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
+            return false;
+        }
+        stats.entitiesBehindWalls++;
+        behindWallsIds.add(entity.getId());
+        return true;
+    }
+
+    /** The same for a chest, sign or the like, by the box its renderer says it stays in. */
+    public <E extends BlockEntity> boolean blockEntityBehindWalls(E blockEntity) {
+        if (sightGrid == null || blockEntity instanceof net.minecraft.world.level.block.entity.TheEndPortalBlockEntity) {
+            return false; // an End portal is where a companion mod draws its opening
+        }
+        net.minecraft.client.renderer.blockentity.BlockEntityRenderer<E> renderer = minecraft.getBlockEntityRenderDispatcher().getRenderer(blockEntity);
+        if (renderer == null) {
+            return false;
+        }
+        net.minecraft.world.phys.AABB box = renderer.getRenderBoundingBox(blockEntity);
+        if (!sight.hidden((com.NiceMan9018.AetherionCore.aetherion_core.sight.SightTarget) blockEntity, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
+            return false;
+        }
+        stats.blockEntitiesBehindWalls++;
+        return true;
     }
 
     /**
@@ -524,6 +617,9 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         stats.commandsDrawn = 0;
         stats.entitiesOccluded = 0;
         occludedEntityIds.clear();
+        stats.entitiesBehindWalls = 0;
+        stats.blockEntitiesBehindWalls = 0;
+        behindWallsIds.clear();
         TerrainProfiler.begin(Stage.UPLOAD);
         uploadResults();
         TerrainProfiler.end(Stage.UPLOAD);
@@ -543,7 +639,16 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         // One that only follows terrain loading is spread over a few frames; at a far render distance it takes
         // several milliseconds, which were most of the slow frames in flight (2026-12-29).
         // So is one for a portal nobody looks at, such as the one the player has just come out of.
-        boolean anew = moved || radius != lastRadius || occlusion != lastOcclusion;
+        // The search leaves the sections around the camera only by the space the camera is in (CameraSpace). Not through an
+        // opening, where the lines come from elsewhere, and not for the world behind one.
+        CameraSpace.Blocks blocks = cameraSpace && primary == this && occlusion && origin == position ? this::opaqueBlocks : null;
+        int ex = net.minecraft.util.Mth.floor(origin.x), ey = net.minecraft.util.Mth.floor(origin.y), ez = net.minecraft.util.Mth.floor(origin.z);
+        boolean elsewhere = (blocks != null) != spaceUsed || blocks != null && (nearChanged || !graph.space.holds(ex, ey, ez));
+        if (nearChanged) {
+            nearChanged = false;
+            searchAhead.forget();
+        }
+        boolean anew = moved || elsewhere || radius != lastRadius || occlusion != lastOcclusion;
         boolean atOnce = frustum != null && (anew || unseenSearch);
         unseenSearch = frustum == null && (anew || unseenSearch);
         TerrainProfiler.begin(Stage.GRAPH);
@@ -560,10 +665,18 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
                 reaching = reachable;
                 searching = false;
                 reached(ahead, groupsAhead, searchAhead.cells(), true);
+                graph.space.copyFrom(searchAhead.space());
+                spaceUsed = blocks != null;
                 // Terrain may have changed since that search began: one from here follows, spread as usual.
                 graphDirty = true;
                 lastGraphSearch = now - GRAPH_REFRESH_NANOS;
             } else {
+                spaceUsed = blocks != null;
+                if (blocks == null) {
+                    graph.space.clear();
+                } else {
+                    graph.space.fill(sx, sy, sz, ex, ey, ez, blocks);
+                }
                 graph.begin(sx, sy, sz, radius, level.getMinSection(), level.getSectionsCount(), occlusion, this::getOrCreate, reaching);
                 searching = true;
                 grouping = false;
@@ -571,7 +684,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
             }
         }
         if (!atOnce && !anew) {
-            searchAhead.step(origin, now, radius, level.getMinSection(), level.getSectionsCount(), occlusion, searchCells, this::getOrCreate, this::nextStamp);
+            searchAhead.step(origin, now, radius, level.getMinSection(), level.getSectionsCount(), occlusion, searchCells, this::getOrCreate, blocks, this::nextStamp);
         }
         int share = atOnce ? Integer.MAX_VALUE : Math.max(MIN_SEARCH_CELLS, searchCells / SEARCH_FRAMES);
         boolean sorted = false;
@@ -629,10 +742,59 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         }
     }
 
+    /** Off: the sections around the camera are see-through, as before 2026-12-30 (self-test, to compare). */
+    public static volatile boolean cameraSpace = true;
+    private boolean spaceUsed;
+    /** Opaque blocks right around the camera changed: a wall may be open now, and must not wait for the next search. */
+    private boolean nearChanged;
+
+    @Nullable
+    private long[] opaqueBlocks(int x, int y, int z) {
+        RenderSection section = sections.get(SectionPos.asLong(x, y, z));
+        return section == null || !section.built ? null : section.opaque;
+    }
+
     // ------------------------------------------------------------------ uploads
 
+    /** How long loading took so far, for {@code debug/PackCompare}. */
+    public String loadingReport() {
+        return String.format(Locale.ROOT, "%d sections and %.1f MB in %d ms and %d frames; %.3f ms each, %d past the ring; waited %.1f ms a frame; handing out %.2f ms a frame, at most %.2f; frames while loading: median %.1f ms, slowest 5 %% %.1f, longest %.1f",
+                loadedSections, loadedBytes / 1048576.0, (lastLoaded - created) / 1_000_000L, loadingFrames,
+                loadingNanos / 1.0e6 / Math.max(1, loadedSections), com.NiceMan9018.AetherionCore.aetherion_core.gpu.buffer.DeviceArena.ringFull - ringFullAtStart,
+                waitedNanos / 1.0e6 / Math.max(1, loadingFrames), handOutNanos / 1.0e6 / Math.max(1, handOuts), longestHandOut / 1.0e6, loadingFrame(0.5), loadingFrame(0.95), loadingFrame(1.0));
+    }
+
+    private double loadingFrame(double share) {
+        long[] sorted = loadingFrameTimes.toLongArray();
+        java.util.Arrays.sort(sorted);
+        return sorted.length == 0 ? 0.0 : sorted[(int) Math.min(sorted.length - 1, sorted.length * share)] / 1.0e6;
+    }
+
     private void uploadResults() {
-        long deadline = System.nanoTime() + UPLOAD_BUDGET_NANOS;
+        long start = System.nanoTime();
+        int before = stats.uploads;
+        long sinceLast = lastUploadStart == 0L ? 0L : start - lastUploadStart;
+        frameNanos = lastUploadStart == 0L ? 0L : Math.min(start - lastUploadStart, LONGEST_FRAME_NANOS);
+        lastUploadStart = start;
+        if (queuedResults() == 0) {
+            return;
+        }
+        gpu.awaitUploads();
+        long ready = System.nanoTime();
+        waitedNanos += ready - start;
+        uploadSome(ready + Math.max(UPLOAD_BUDGET_NANOS, frameNanos / 8));
+        if (stats.uploads > before) {
+            lastLoaded = System.nanoTime();
+            loadingNanos += lastLoaded - ready;
+            loadedSections += stats.uploads - before;
+            loadingFrames++;
+            if (loadingFrameTimes.size() < 4096) {
+                loadingFrameTimes.add(sinceLast);
+            }
+        }
+    }
+
+    private void uploadSome(long deadline) {
         while (true) {
             MeshResult result;
             synchronized (resultLock) {
@@ -661,7 +823,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         boolean first = !section.built;
         if (first && dropUnreachable && !reached(section)) {
             // Cut off while it was meshing: only its visibility is needed. Dirty, so it is built if it is ever reached.
-            finishBuild(section, result.visibility, result.blockEntities, result.globalBlockEntities);
+            finishBuild(section, result.visibility, result.opaque, result.blockEntities, result.globalBlockEntities);
             section.dirty = true;
             stats.droppedUnreachable++;
             return;
@@ -674,6 +836,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
             section.allocOffset = gpu.arena.allocate(result.vertexCount);
             section.allocCount = result.vertexCount;
             gpu.arena.upload(section.allocOffset, result.data, (long) result.vertexCount * gpu.stride);
+            loadedBytes += (long) result.vertexCount * gpu.stride;
             gpu.indices.ensureCapacity(result.largestGroupQuads);
             System.arraycopy(result.groupStart, 0, section.groupStart, 0, section.groupStart.length);
             System.arraycopy(result.groupQuads, 0, section.groupQuads, 0, section.groupQuads.length);
@@ -687,7 +850,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         section.sortX = result.sortX;
         section.sortY = result.sortY;
         section.sortZ = result.sortZ;
-        finishBuild(section, result.visibility, result.blockEntities, result.globalBlockEntities);
+        finishBuild(section, result.visibility, result.opaque, result.blockEntities, result.globalBlockEntities);
     }
 
     /**
@@ -723,7 +886,15 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         unconfirmed.size(kept);
     }
 
-    private void finishBuild(RenderSection section, long visibility, List<BlockEntity> local, List<BlockEntity> global) {
+    private void finishBuild(RenderSection section, long visibility, @Nullable long[] opaque, List<BlockEntity> local, List<BlockEntity> global) {
+        if (Math.abs(section.x - cameraSectionX) <= 1 && Math.abs(section.y - cameraSectionY) <= 1
+                && Math.abs(section.z - cameraSectionZ) <= 1 && !Arrays.equals(section.opaque, opaque)) {
+            nearChanged = true;
+        }
+        section.opaque = opaque;
+        if (sightGrid != null) {
+            sightGrid.put(section.x, section.y, section.z, section.opaque);
+        }
         if (section.visibility != visibility || !section.built) {
             graphDirty = true;
         }
@@ -789,6 +960,9 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
 
     private void remove(RenderSection section) {
         sections.remove(section.key);
+        if (sightGrid != null) {
+            sightGrid.remove(section.x, section.y, section.z);
+        }
         section.unlink();
         section.removed = true;
         section.version++;
@@ -980,11 +1154,16 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         if (!scheduleWork) {
             return;
         }
-        int capacity = workers.threadCount() * 3 - inFlight.get();
+        int perThread = (int) Math.max(SECTIONS_PER_THREAD, SECTIONS_PER_THREAD * frameNanos / USUAL_FRAME_NANOS);
+        int capacity = workers.threadCount() * perThread - inFlight.get();
+        if (queuedResults() > workers.threadCount() * QUEUED_PER_THREAD) {
+            capacity = Math.min(capacity, workers.threadCount()); // the graphics card is behind; leave room for urgent ones
+        }
         if (capacity <= 0) {
             return;
         }
         settledColumns.clear();
+        long start = System.nanoTime();
         // Urgent changes (a block the player just placed or broke) first, then visible, then the rest.
         for (int pass = 0; pass < 3 && capacity > 0; pass++) {
             ObjectArrayList<RenderSection> list = pass == 2 ? reachable : visible;
@@ -994,10 +1173,14 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
                     continue;
                 }
                 if (submit(section, camera)) {
-                    capacity--;
+                    capacity = System.nanoTime() - start > HAND_OUT_NANOS ? 0 : capacity - 1;
                 }
             }
         }
+        long took = System.nanoTime() - start;
+        handOutNanos += took;
+        longestHandOut = Math.max(longestHandOut, took);
+        handOuts++;
         if (capacity > 0) {
             scheduleWork = false; // everything buildable is queued; wait for a change before scanning again
         }
@@ -1059,12 +1242,13 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         boolean urgent = section.important;
         section.dirty = false;
         section.important = false;
+        section.urgentResult = urgent;
         LevelChunk chunk = level.getChunk(section.x, section.z);
         List<AddSectionGeometryEvent.AdditionalSectionRenderer> extra =
                 ClientHooks.gatherAdditionalRenderers(new BlockPos(section.originX(), section.originY(), section.originZ()), level);
         if (chunk.getSection(level.getSectionIndexFromSectionY(section.y)).hasOnlyAir() && extra.isEmpty()) {
             freeMesh(section);
-            finishBuild(section, RenderSection.ALL_VISIBLE, List.of(), List.of());
+            finishBuild(section, RenderSection.ALL_VISIBLE, null, List.of(), List.of());
             return false;
         }
         RenderChunkRegion region = snapshots.region(level, section.x, section.y, section.z);
@@ -1083,6 +1267,8 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         synchronized (resultLock) {
             if (closed) {
                 result.free();
+            } else if (result.section.urgentResult) {
+                results.addFirst(result);
             } else {
                 results.add(result);
             }
@@ -1705,6 +1891,23 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
 
     private final CascadeTerrain cascades = new CascadeTerrain();
 
+    /** How far outside the picture a shadow still counts: soft edges, and what the hand and the light rays read. */
+    private static final float CASCADE_VIEW_SLACK = 2.0F;
+
+    /**
+     * Limits the next {@link #drawCascade} to what can cast a shadow into the picture of this camera; nulls: no limit.
+     *
+     * @param lightView the cascade's model view
+     */
+    public void limitCascade(@Nullable Matrix4f viewModelView, @Nullable Matrix4f viewProjection, Matrix4f lightView) {
+        cascades.view.set(viewModelView, viewProjection, lightView, 0.0F, CASCADE_VIEW_SLACK, 0.0F);
+    }
+
+    /** Whether the shadow of a box (relative to the camera) may fall into the picture given to {@link #limitCascade}. */
+    public boolean mayShadowCascade(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        return cascades.view.mayShadowView(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
     /**
      * Draws the reachable terrain that casts shadows into one cascade.
      *
@@ -1811,10 +2014,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
      * leashed; vehicles; the camera entity; {@code noCulling}).
      */
     public boolean entityOccluded(net.minecraft.world.entity.Entity entity) {
-        if (!AetherionConfig.entityCulling || searchStamp < 0L || entity.noCulling
-                || entity instanceof net.minecraft.world.entity.player.Player || entity.hasCustomName()
-                || entity.isVehicle() || entity == minecraft.getCameraEntity() || minecraft.shouldEntityAppearGlowing(entity)
-                || entity instanceof net.minecraft.world.entity.Leashable leashable && leashable.getLeashHolder() != null) {
+        if (searchStamp < 0L || !mayHide(entity)) {
             return false;
         }
         net.minecraft.world.phys.AABB box = entity.getBoundingBoxForCulling().inflate(0.5);
@@ -1824,6 +2024,13 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         stats.entitiesOccluded++;
         occludedEntityIds.add(entity.getId());
         return true;
+    }
+
+    private boolean mayHide(net.minecraft.world.entity.Entity entity) {
+        return AetherionConfig.entityCulling && !entity.noCulling
+                && !(entity instanceof net.minecraft.world.entity.player.Player) && !entity.hasCustomName()
+                && !entity.isVehicle() && entity != minecraft.getCameraEntity() && !minecraft.shouldEntityAppearGlowing(entity)
+                && !(entity instanceof net.minecraft.world.entity.Leashable leashable && leashable.getLeashHolder() != null);
     }
 
     /**

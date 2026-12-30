@@ -50,6 +50,11 @@ void main() {
     s.material = blockMaterial;
     s.emission = emission;
     s.gathered = 1.0;
+#if !defined(VERTEX_TERRAIN) && !defined(DRAW_PARTICLE)
+    if (blockMaterial == MATERIAL_ENTITY && light.x > 0.985) {
+        s.light.x = 0.45; // wind and the like: seen through, it does not shine
+    }
+#endif
 #if defined(DRAW_PARTICLE) || defined(DRAW_WEATHER) || defined(DRAW_CLOUDS)
     s.material = MATERIAL_PLANT; // lit from all sides
 #endif

@@ -7,10 +7,12 @@ import com.NiceMan9018.AetherionCore.aetherion_core.core.GlCapabilities;
 import com.NiceMan9018.AetherionCore.aetherion_core.debug.StageProfiler;
 import com.NiceMan9018.AetherionCore.aetherion_core.gpu.draw.TerrainGpu;
 import com.NiceMan9018.AetherionCore.aetherion_core.material.MaterialTable;
+import com.NiceMan9018.AetherionCore.aetherion_core.material.PackIds;
 import com.NiceMan9018.AetherionCore.aetherion_core.material.PackMaterials;
 import com.NiceMan9018.AetherionCore.aetherion_core.portal.PortalOpening;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.TerrainLighting;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.geometry.RenderPhase;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.pack.IdMappings;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.HandPass;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.uniform.UniformCapture;
@@ -120,6 +122,8 @@ public final class NativePacks {
     private static NativePack materialsOf;
     private static int[] materialIds = new int[0];
     private static byte[] materialLayers = new byte[0];
+    /** Per entity type the number of the pack's name for it, 0 without one. */
+    private static int[] mobIds = new int[0];
 
     /** Another pack, or the block tags have changed. */
     public static void forgetMaterials() {
@@ -140,10 +144,17 @@ public final class NativePacks {
             PackMaterials.Result result = PackMaterials.build(pack.materials(message -> LOGGER.warn("[{}] {}", pack.id(), message)));
             materialIds = withEmission(result.table());
             materialLayers = result.layers();
+            PackMaterials.OtherIds others = PackMaterials.buildOthers(new IdMappings(java.util.List.of(), java.util.List.of(), java.util.Map.of()),
+                    pack.mobs(message -> LOGGER.warn("[{}] {}", pack.id(), message)));
+            mobIds = others.entityTypes();
+            for (int i = 0; i < mobIds.length; i++) {
+                mobIds[i] = Math.max(mobIds[i], 0); // all without a name alike, so that a crowd stays one draw without ids
+            }
             materialsOf = pack;
             LOGGER.info("{}: materials for {} block states ({} names not in this game)", pack.name(), result.mappedStates(), result.unknownNames());
         }
         MaterialTable.install(materialIds, materialLayers);
+        PackIds.install(new int[0], mobIds, -1);
         TerrainLighting.set(false, 1.0F, true);
         return true;
     }
@@ -185,6 +196,7 @@ public final class NativePacks {
                 long start = System.nanoTime();
                 active = new NativePipeline(pack);
                 LOGGER.info("{} is running, set up in {} ms", pack.name(), (System.nanoTime() - start) / 1_000_000);
+                StageProfiler.follow(pack.name(), 2);
             } catch (RuntimeException e) {
                 fail(pack, e);
                 return;
@@ -372,6 +384,16 @@ public final class NativePacks {
             fail(pipeline.pack, e);
             return null;
         }
+    }
+
+    /** Whether the pack wants to know which mob is drawn now. */
+    public static boolean namesMobs() {
+        return routing && active != null && active.namesMobs();
+    }
+
+    /** Whether this is a program of the pack that reads it. */
+    public static boolean readsMobs(ShaderInstance shader) {
+        return shader instanceof GeometryShader geometry && geometry.readsMobs;
     }
 
     /** The pack's program for the player's terrain, or null for Aetherion's own. */

@@ -217,11 +217,7 @@ final class DhTerrainPass implements AutoCloseable {
             RenderSystem.enableBlend();
             GlStateManager._blendFuncSeparate(blend[0], blend[1], blend[2], blend[3]);
         }
-        for (int i = 0; i < drawTargets.length; i++) {
-            if (drawState.offTargets().contains(drawTargets[i])) {
-                GL30C.glDisablei(GL11C.GL_BLEND, i);
-            }
-        }
+        PackShaderInstance.applyTargetBlends(drawState, drawTargets);
     }
 
     /** DH is done. */
@@ -241,6 +237,8 @@ final class DhTerrainPass implements AutoCloseable {
             GL11C.glDisable(GL11C.GL_BLEND); // every draw buffer, also past GlStateManager's cache
             RenderSystem.disableBlend();
             RenderSystem.defaultBlendFunc();
+            // Factors set per buffer are not in GlStateManager's cache.
+            org.lwjgl.opengl.GL14C.glBlendFuncSeparate(GL11C.GL_SRC_ALPHA, GL11C.GL_ONE_MINUS_SRC_ALPHA, GL11C.GL_ONE, GL11C.GL_ZERO);
         }
     }
 

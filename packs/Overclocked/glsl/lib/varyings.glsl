@@ -14,3 +14,6 @@ flat VARYING vec3 normal;
 flat VARYING vec4 overlay;
 flat VARYING uint blockMaterial;
 flat VARYING float emission;
+#ifndef VERTEX_TERRAIN
+flat VARYING uint mob;
+#endif

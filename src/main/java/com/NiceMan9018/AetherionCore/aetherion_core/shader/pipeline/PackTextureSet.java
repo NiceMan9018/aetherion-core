@@ -4,8 +4,11 @@ import com.NiceMan9018.AetherionCore.aetherion_core.shader.pack.PackTextures;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.logging.LogUtils;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.target.PixelUnpack;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.target.TargetFormat;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -13,6 +16,10 @@ import java.util.Map;
 import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
+import org.lwjgl.opengl.GL30C;
+import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
 
 /**
@@ -79,7 +86,8 @@ final class PackTextureSet implements AutoCloseable {
             }
             indices.put(texture, entries.size());
             entries.add(texture);
-            ids.add(texture.png() != null ? upload(texture, packName, decoded.get(texture)) : 0);
+            ids.add(texture.png() != null ? upload(texture, packName, decoded.get(texture))
+                    : texture.raw() != null ? uploadRaw(texture, packName) : 0);
         }
     }
 
@@ -96,9 +104,84 @@ final class PackTextureSet implements AutoCloseable {
         }
     }
 
+    private int uploadRaw(PackTextures.Texture texture, String packName) {
+        PackTextures.Raw raw = texture.raw();
+        TargetFormat format = TargetFormat.byName(raw.internalFormat());
+        if (format == null) {
+            LOGGER.warn("[{}] texture {}: format {} has no GL format; left out", packName, texture.path(), raw.internalFormat());
+            return 0;
+        }
+        int target = target(raw);
+        int id = TextureUtil.generateTextureId();
+        int previous = GL11C.glGetInteger(PackImageSet.binding(target));
+        GL11C.glBindTexture(target, id);
+        int filter = texture.blur() && !format.integer() ? GL11C.GL_LINEAR : GL11C.GL_NEAREST;
+        int wrap = texture.clamp() ? GL12C.GL_CLAMP_TO_EDGE : GL11C.GL_REPEAT;
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_MIN_FILTER, filter);
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_MAG_FILTER, filter);
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_S, wrap);
+        GL11C.glTexParameteri(target, GL11C.GL_TEXTURE_WRAP_T, wrap);
+        GL11C.glTexParameteri(target, GL12C.GL_TEXTURE_WRAP_R, wrap);
+        GL11C.glTexParameteri(target, GL12C.GL_TEXTURE_MAX_LEVEL, 0);
+        ByteBuffer data = MemoryUtil.memAlloc(raw.data().length).put(raw.data()).flip();
+        int pixels = pixelFormat(raw.format());
+        int type = pixelType(raw.type());
+        try (PixelUnpack ignored = PixelUnpack.tight()) {
+            switch (raw.dimensions()) {
+                case 1 -> GL11C.glTexImage1D(target, 0, format.internalFormat(), raw.width(), 0, pixels, type, data);
+                case 3 -> GL12C.glTexImage3D(target, 0, format.internalFormat(), raw.width(), raw.height(), raw.depth(), 0,
+                        pixels, type, data);
+                default -> GL11C.glTexImage2D(target, 0, format.internalFormat(), raw.width(), raw.height(), 0, pixels, type, data);
+            }
+        } finally {
+            MemoryUtil.memFree(data);
+            GL11C.glBindTexture(target, previous);
+        }
+        uploaded++;
+        return id;
+    }
+
+    private static int target(PackTextures.Raw raw) {
+        return raw.dimensions() == 3 ? GL12C.GL_TEXTURE_3D : raw.dimensions() == 1 ? GL11C.GL_TEXTURE_1D : GL11C.GL_TEXTURE_2D;
+    }
+
+    private static int pixelFormat(String name) {
+        return switch (name) {
+            case "red" -> GL11C.GL_RED;
+            case "rg" -> GL30C.GL_RG;
+            case "rgb" -> GL11C.GL_RGB;
+            case "bgr" -> GL12C.GL_BGR;
+            case "bgra" -> GL12C.GL_BGRA;
+            case "red_integer" -> GL30C.GL_RED_INTEGER;
+            case "rg_integer" -> GL30C.GL_RG_INTEGER;
+            case "rgb_integer" -> GL30C.GL_RGB_INTEGER;
+            case "rgba_integer" -> GL30C.GL_RGBA_INTEGER;
+            default -> GL11C.GL_RGBA;
+        };
+    }
+
+    private static int pixelType(String name) {
+        return switch (name) {
+            case "byte" -> GL11C.GL_BYTE;
+            case "short" -> GL11C.GL_SHORT;
+            case "unsigned_short" -> GL11C.GL_UNSIGNED_SHORT;
+            case "half_float" -> GL30C.GL_HALF_FLOAT;
+            case "int" -> GL11C.GL_INT;
+            case "unsigned_int" -> GL11C.GL_UNSIGNED_INT;
+            case "float" -> GL11C.GL_FLOAT;
+            default -> GL11C.GL_UNSIGNED_BYTE;
+        };
+    }
+
+    /** GL_TEXTURE_1D, _2D or _3D of an index from {@link #find}. */
+    int target(int index) {
+        PackTextures.Raw raw = entries.get(index).raw();
+        return raw != null ? target(raw) : GL11C.GL_TEXTURE_2D;
+    }
+
     /** Index of the texture a program of {@code stage} samples under {@code sampler}, or -1. */
-    int find(String stage, String sampler, java.util.Set<Integer> written) {
-        PackTextures.Texture texture = textures.lookup(stage, sampler, written);
+    int find(String stage, String sampler, java.util.Set<Integer> written, int dimensions) {
+        PackTextures.Texture texture = textures.lookup(stage, sampler, written, dimensions);
         Integer index = texture != null ? indices.get(texture) : null;
         return index != null ? index : -1;
     }

@@ -1,5 +1,6 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.nativepack;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.graph.RenderSection;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.GroupedBuffers;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -30,7 +31,8 @@ final class CascadeEntities implements AutoCloseable {
     private final PoseStack pose = new PoseStack();
 
     /** @param casters the map's projection, reaching further towards the light */
-    void draw(Matrix4f view, Matrix4f projection, Matrix4f casters, Vec3 camera, float partialTick, List<RenderSection> sections) {
+    void draw(Matrix4f view, Matrix4f projection, Matrix4f casters, Vec3 camera, float partialTick, TerrainRenderer terrain) {
+        List<RenderSection> sections = terrain.cascadeBlockEntities();
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             return;
@@ -47,7 +49,14 @@ final class CascadeEntities implements AutoCloseable {
         dispatcher.setRenderShadow(false);
         dispatcher.setRenderHitBoxes(false);
         try {
-            Frustum frustum = new Frustum(view, casters);
+            Frustum frustum = new Frustum(view, casters) {
+                @Override
+                public boolean isVisible(AABB box) {
+                    return super.isVisible(box) && terrain.mayShadowCascade(
+                            (float) (box.minX - camera.x), (float) (box.minY - camera.y), (float) (box.minZ - camera.z),
+                            (float) (box.maxX - camera.x), (float) (box.maxY - camera.y), (float) (box.maxZ - camera.z));
+                }
+            };
             frustum.prepare(camera.x, camera.y, camera.z);
             Entity viewer = minecraft.getCameraEntity();
             for (Entity entity : minecraft.level.entitiesForRendering()) {

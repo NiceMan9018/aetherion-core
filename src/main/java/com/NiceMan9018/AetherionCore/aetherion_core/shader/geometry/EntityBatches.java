@@ -146,7 +146,8 @@ public final class EntityBatches {
             group = kind.groups[slot] = new Group(type);
         }
         if (group.builder == null) {
-            group.builder = new BufferBuilder(group.memory, type.mode(), type.format());
+            group.builder = com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.opened(
+                    new BufferBuilder(group.memory, type.mode(), type.format()), type);
             group.lastUsed = frame;
             started[slot].add(group);
             pending++;
@@ -220,6 +221,10 @@ public final class EntityBatches {
         String states = type.toString();
         if (states.startsWith("RenderType[entity_shadow:")) {
             return SHADOW;
+        }
+        // Maps in frames and the markers on them: every pixel is there or not, so they need no order but the layers'.
+        if (states.contains(com.NiceMan9018.AetherionCore.aetherion_core.gpu.texture.MapAtlas.NAME) || states.contains("textures/atlas/map_decorations.png")) {
+            return OPAQUE;
         }
         boolean opaque = states.contains("no_transparency") && states.contains("writeDepth=true") && states.contains("depth_test[<=]");
         // A name tag's background is sorted, its letters are not: all text stays in the order it was asked for.

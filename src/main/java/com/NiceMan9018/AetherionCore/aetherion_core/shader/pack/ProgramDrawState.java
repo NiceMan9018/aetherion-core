@@ -1,6 +1,7 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.shader.pack;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -15,6 +16,7 @@ import javax.annotation.Nullable;
  *       names without {@code GL_}) replaces the blending of the render type being drawn;</li>
  *   <li>{@code blend.<program>.colortexN=off} turns blending off for that target only (packs keep
  *       ids and normals exact in translucent draws this way);</li>
+ *   <li>{@code blend.<program>.colortexN=<four factors>} blends that target its own way (Photon);</li>
  *   <li>{@code alphaTest.<program>=off|false} or {@code =GREATER <ref>} sets {@code alphaTestRef}.</li>
  * </ul>
  *
@@ -22,11 +24,13 @@ import javax.annotation.Nullable;
  *
  * @param blend         null = keep the render type's blending; else {@link #OFF} or four GL factors
  * @param offTargets    colortex numbers with blending off
+ * @param targetBlends  colortex number to its own four GL factors
  * @param alphaTestRef  null = the default (0.1); 0 when the test is off
  */
-public record ProgramDrawState(@Nullable int[] blend, Set<Integer> offTargets, @Nullable Float alphaTestRef) {
+public record ProgramDrawState(@Nullable int[] blend, Set<Integer> offTargets, Map<Integer, int[]> targetBlends,
+                               @Nullable Float alphaTestRef) {
     public static final int[] OFF = new int[0];
-    public static final ProgramDrawState DEFAULT = new ProgramDrawState(null, Set.of(), null);
+    public static final ProgramDrawState DEFAULT = new ProgramDrawState(null, Set.of(), Map.of(), null);
 
     private static final Map<String, Integer> FACTORS = Map.ofEntries(
             Map.entry("ZERO", 0), Map.entry("ONE", 1),
@@ -49,7 +53,7 @@ public record ProgramDrawState(@Nullable int[] blend, Set<Integer> offTargets, @
 
     /** True when drawing with it changes GL blend state. */
     public boolean changesBlend() {
-        return blend != null || !offTargets.isEmpty();
+        return blend != null || !offTargets.isEmpty() || !targetBlends.isEmpty();
     }
 
     public static ProgramDrawState of(PackProperties properties, String program, Consumer<String> warnings) {
@@ -65,6 +69,7 @@ public record ProgramDrawState(@Nullable int[] blend, Set<Integer> offTargets, @
             blend = defaultBlend(program);
         }
         Set<Integer> off = new HashSet<>();
+        Map<Integer, int[]> own = new HashMap<>();
         String prefix = "blend." + program + ".";
         for (Map.Entry<String, String> entry : properties.all().entrySet()) {
             if (!entry.getKey().startsWith(prefix)) {
@@ -77,7 +82,12 @@ public record ProgramDrawState(@Nullable int[] blend, Set<Integer> offTargets, @
             } else if (isOff(entry.getValue())) {
                 off.add(target);
             } else {
-                warnings.accept(entry.getKey() + ": only 'off' is supported per buffer");
+                int[] factors = parseBlend(entry.getValue());
+                if (factors == null) {
+                    warnings.accept(entry.getKey() + ": cannot read '" + entry.getValue() + "'");
+                } else {
+                    own.put(target, factors);
+                }
             }
         }
         Float alphaTestRef = null;
@@ -88,10 +98,10 @@ public record ProgramDrawState(@Nullable int[] blend, Set<Integer> offTargets, @
                 warnings.accept("alphaTest." + program + ": cannot read '" + alpha + "'");
             }
         }
-        if (blend == null && off.isEmpty() && alphaTestRef == null) {
+        if (blend == null && off.isEmpty() && own.isEmpty() && alphaTestRef == null) {
             return DEFAULT;
         }
-        return new ProgramDrawState(blend, Collections.unmodifiableSet(off), alphaTestRef);
+        return new ProgramDrawState(blend, Collections.unmodifiableSet(off), Collections.unmodifiableMap(own), alphaTestRef);
     }
 
     @Nullable

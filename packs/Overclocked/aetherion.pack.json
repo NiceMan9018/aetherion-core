@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "name": "Overclocked",
   "description": "Soft, colourful light at high frame rates. Only for Aetherion.",
   "modes": {
@@ -30,6 +30,14 @@
     "GLOW": {
       "page": "Light", "label": "Glow", "values": [0, 1, 2, 3], "labels": ["Off", "Soft", "Normal", "Strong"], "default": 2,
       "comment": "A shimmer around everything bright."
+    },
+    "GLOWING_PARTS": {
+      "page": "Light", "label": "Glowing ores", "values": [0, 1, 2, 3], "labels": ["Off", "Soft", "Normal", "Strong"], "default": 2,
+      "comment": "The veins of ores shine in the dark, and so do parts of ancient debris, amethyst, candles, Nether plants and the like."
+    },
+    "PORTAL_GLOW": {
+      "page": "Light", "label": "Portal glow", "values": [0, 1, 2, 3], "labels": ["Off", "Soft", "Normal", "Strong"], "default": 2,
+      "comment": "Portals shine in their own colour: purple in Nether portals, sea green in End portals. For portals one can see through."
     },
     "SUN_PATH": {
       "page": "Sky and weather", "label": "Sun at noon", "values": [-40, 0], "labels": ["Leaning", "Overhead"], "default": -40,
@@ -155,6 +163,11 @@
       "inputs": ["history", "glow1"], "outputs": ["screen"]
     }
   ],
+  "mobs": {
+    "crystal": ["end_crystal"], "charged": ["creeper"], "wither": ["wither"], "guardian": ["guardian"], "elder": ["elder_guardian"],
+    "flame": ["fireball", "small_fireball", "dragon_fireball", "experience_bottle"], "eye": ["eye_of_ender"],
+    "magma": ["magma_cube"], "dim": ["shulker_bullet"], "wind": ["wind_charge", "breeze_wind_charge", "breeze"]
+  },
   "materials": {
     "water": ["water", "bubble_column"],
     "grass": ["grass_block"],
@@ -172,6 +185,23 @@
     "glow": [
       "lava", "fire", "soul_fire", "glowstone", "sea_lantern", "shroomlight", "beacon", "end_rod",
       "ochre_froglight", "pearlescent_froglight", "verdant_froglight", "jack_o_lantern", "nether_portal"
+    ],
+    "ore": [
+      "gold_ore", "iron_ore", "copper_ore", "lapis_ore", "redstone_ore", "diamond_ore", "emerald_ore",
+      "deepslate_gold_ore", "deepslate_iron_ore", "deepslate_copper_ore", "deepslate_lapis_ore", "deepslate_redstone_ore",
+      "deepslate_diamond_ore", "deepslate_emerald_ore", "gilded_blackstone"
+    ],
+    "debris": ["ancient_debris"],
+    "vivid": [
+      "crying_obsidian", "respawn_anchor", "crimson_stem", "crimson_hyphae", "warped_stem", "warped_hyphae"
+    ],
+    "bright": [
+      "nether_gold_ore", "nether_quartz_ore", "crimson_fungus", "warped_fungus", "chorus_flower", "brewing_stand",
+      "medium_amethyst_bud", "large_amethyst_bud", "amethyst_cluster", "calibrated_sculk_sensor",
+      "structure_block", "jigsaw", "#candles[lit=true]",
+      "copper_bulb[lit=true]", "exposed_copper_bulb[lit=true]", "weathered_copper_bulb[lit=true]", "oxidized_copper_bulb[lit=true]",
+      "waxed_copper_bulb[lit=true]", "waxed_exposed_copper_bulb[lit=true]", "waxed_weathered_copper_bulb[lit=true]",
+      "waxed_oxidized_copper_bulb[lit=true]", "redstone_lamp[lit=true]"
     ]
   }
 }

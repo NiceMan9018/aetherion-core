@@ -37,7 +37,7 @@ Aetherion only runs on the client. A dedicated server doesn't need it, so don't 
 | `PortalShape` | Where the opening is, how big, and which way it faces |
 | `PortalTransform` | Which place is seen: moves and turns positions from here to there |
 | `ViewportDescriptor` | All of that together, with the dimension, view distance and picture scale |
-| `ViewportHandle` | Your open view: move it, ask whether it's ready, walk through it, close it |
+| `ViewportHandle` | Your open view: move it, ask whether it's ready, let it open from the middle, give it a colour, walk through it, close it |
 | `SecondaryLevelFeed` | You write this: it delivers what is in the other world |
 | `SecondaryLevelSink` | Where your feed puts chunks, block changes, light, time, weather and mobs |
 | `SecondaryLevelEvent` | Tells you when another world, or a chunk in it, is loaded or unloaded |

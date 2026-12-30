@@ -195,6 +195,9 @@ public final class PackPipelines {
             CompileThread.available(); // made now, not when the first portal opens: this frame is a long one anyway
             FRAME = new UniformValues();
             active = new PackPipeline(pack, programs, PackPipeline.Analysis.of(pack, programs, FRAME, biomeIds(level)));
+            if (active.neededGlsl > 0) { // it would show a black or broken picture
+                throw new NeedsNewerGl(active.neededGlsl);
+            }
         } catch (RuntimeException e) {
             fail(pack, e);
             return false;
@@ -1137,6 +1140,13 @@ public final class PackPipelines {
         }
     }
 
+    /** The pack is written for a newer OpenGL than this graphics card has, and does not run without it. */
+    private static final class NeedsNewerGl extends RuntimeException {
+        NeedsNewerGl(int glsl) {
+            super("the pack needs OpenGL " + glsl / 100 + "." + glsl / 10 % 10);
+        }
+    }
+
     private static void fail(@Nullable ShaderPack pack, RuntimeException e) {
         if (drawingFar) { // the player's world goes on
             if (!farFailed) {
@@ -1154,7 +1164,8 @@ public final class PackPipelines {
         net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(Minecraft.getInstance().getToasts(),
                 net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                 net.minecraft.network.chat.Component.translatable("aetherion_core.toast.pack_failed.title"),
-                net.minecraft.network.chat.Component.translatable("aetherion_core.toast.pack_failed"));
+                net.minecraft.network.chat.Component.translatable(e instanceof NeedsNewerGl
+                        ? "aetherion_core.toast.pack_needs_gl" : "aetherion_core.toast.pack_failed"));
     }
 
     /** The player left the world: a pack that failed gets another try in the next one. */

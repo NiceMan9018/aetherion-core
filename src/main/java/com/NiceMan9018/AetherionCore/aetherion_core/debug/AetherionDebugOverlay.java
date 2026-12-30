@@ -30,17 +30,22 @@ public final class AetherionDebugOverlay {
         } else {
             TerrainRenderer.Stats s = terrain.stats;
             right.add(String.format(Locale.ROOT, "Aetherion terrain: %s, %d mesh threads",
-                    terrain.tier() == GlCapabilities.Tier.MODERN ? "GL 4.5 (MDI)" : "GL 3.3", terrain.workerThreads()));
+                    terrain.tier() != GlCapabilities.Tier.MODERN ? "GL 3.3" : com.NiceMan9018.AetherionCore.aetherion_core.gpu.draw.DrawMethod.direct() ? "GL 4.5" : "GL 4.5 (MDI)", terrain.workerThreads()));
             right.add(String.format(Locale.ROOT, "Sections: %d visible / %d reachable / %d loaded",
                     s.visible, s.reachable, s.known));
-            right.add(String.format(Locale.ROOT, "Culled: %d occlusion, %d frustum, %d fog, %d entities",
-                    s.occlusionCulled, s.frustumCulled, s.fogCulled, s.entitiesOccluded));
+            right.add(String.format(Locale.ROOT, "Culled: %d occlusion, %d frustum, %d fog, %d entities; behind walls: %d entities, %d blocks",
+                    s.occlusionCulled, s.frustumCulled, s.fogCulled, s.entitiesOccluded,
+                    s.entitiesBehindWalls, s.blockEntitiesBehindWalls));
             right.add(String.format(Locale.ROOT, "Quads: %,d drawn, %,d skipped by face groups",
                     s.quadsDrawn, s.quadsSkippedByFaceCulling));
             right.add(String.format(Locale.ROOT, "Draws: %d region calls, %d commands; builds %d, uploads %d",
                     s.regionDraws, s.commands, terrain.pendingBuilds(), s.uploads));
             right.add(String.format(Locale.ROOT, "Geometry: %.1f / %.1f MiB",
                     terrain.arenaUsedBytes() / 1048576.0, terrain.arenaCapacityBytes() / 1048576.0));
+        }
+        String driver = com.NiceMan9018.AetherionCore.aetherion_core.compat.DriverMessages.describe();
+        if (driver != null) {
+            right.add(driver);
         }
         String packMemory = com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines.packMemoryLine();
         if (packMemory != null) {

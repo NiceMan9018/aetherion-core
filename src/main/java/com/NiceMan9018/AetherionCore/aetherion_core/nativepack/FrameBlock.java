@@ -106,6 +106,8 @@ final class FrameBlock implements AutoCloseable {
     private static final int OPENING_RIGHT = vec4s("openingRight", WorldView.MAX_PORTALS);
     /** w: 0..1, how much light goes through. */
     private static final int OPENING_UP = vec4s("openingUp", WorldView.MAX_PORTALS);
+    /** rgb: the colour it shines in, in sRGB, 0 for none; w: where its open part ends, in half widths and heights: 0 nothing, 1.41 all. */
+    private static final int OPENING_GLOW = vec4s("openingGlow", WorldView.MAX_PORTALS);
     /** Of this world and the one beyond in turn; x: height of the sun, y: moon brightness, z: rain, w: 1 with a sky. */
     private static final int SIDE_SKY = vec4s("sideSky", 2 * WorldView.MAX_PORTALS);
     /** xyz: fog colour of the biome in sRGB, w: as dimension. */
@@ -244,6 +246,8 @@ final class FrameBlock implements AutoCloseable {
             put(OPENING_CENTER + 16 * i, o.center(), (float) o.width() * 0.5F);
             put(OPENING_RIGHT + 16 * i, o.right(), (float) o.height() * 0.5F);
             put(OPENING_UP + 16 * i, o.up(), o.strength());
+            put(OPENING_GLOW + 16 * i, (o.glow() >> 16 & 255) / 255.0F, (o.glow() >> 8 & 255) / 255.0F, (o.glow() & 255) / 255.0F);
+            put(OPENING_GLOW + 16 * i + 12, o.edge());
             side(2 * i, o.here());
             side(2 * i + 1, o.there());
         }

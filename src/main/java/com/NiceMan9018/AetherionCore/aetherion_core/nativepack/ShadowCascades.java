@@ -3,10 +3,12 @@ package com.NiceMan9018.AetherionCore.aetherion_core.nativepack;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.FramebufferBinding;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.target.PixelUnpack;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.uniform.UniformValues;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.ByteBuffer;
 import java.util.List;
+import javax.annotation.Nullable;
 import net.minecraft.world.phys.Vec3;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -165,8 +167,13 @@ final class ShadowCascades implements AutoCloseable {
         }
     }
 
-    /** Draws the maps {@link #prepare} found due. The caller has the pipeline's shadow programs in place. */
-    void draw(TerrainRenderer terrain, Vec3 camera, float partialTick, NativePipeline pipeline) {
+    /**
+     * Draws the maps {@link #prepare} found due. The caller has the pipeline's shadow programs in place.
+     *
+     * @param seen the picture these shadows are for: a map drawn every frame leaves out what cannot cast a shadow
+     *             into it. Null: draw everything
+     */
+    void draw(TerrainRenderer terrain, Vec3 camera, float partialTick, NativePipeline pipeline, @Nullable UniformValues seen) {
         boolean clamped = false;
         for (int i = 0; i < cascades.length; i++) {
             Cascade c = cascades[i];
@@ -185,10 +192,12 @@ final class ShadowCascades implements AutoCloseable {
             GL30C.glClearBufferfv(GL11C.GL_DEPTH, 0, new float[] {1.0F});
             casters.setOrtho(-c.radius, c.radius, -c.radius, c.radius, -c.depth - CASTER_REACH, c.depth);
             sides.set(scratch.set(casters).mul(c.view));
+            boolean limited = seen != null && c.settings.every() == 1;
+            terrain.limitCascade(limited ? seen.modelView : null, limited ? seen.projection : null, c.view);
             lastSections[i] = terrain.drawCascade(camera, sides, c.toLight, c.view, c.projection, pipeline.shadowTerrain(false),
                     pipeline.shadowTerrain(true));
             if (c.settings.entities()) {
-                entities.draw(c.view, c.projection, casters, camera, partialTick, terrain.cascadeBlockEntities());
+                entities.draw(c.view, c.projection, casters, camera, partialTick, terrain);
             }
             drawnMaps[i]++;
         }
