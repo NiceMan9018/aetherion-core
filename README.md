@@ -7,14 +7,14 @@ A rendering engine for Minecraft 1.21.1 on NeoForge. It replaces Sodium and Iris
 ![The Overclocked shader pack at sunset, in both of its modes](docs/images/overclocked.jpg)
 *Aetherion's own shader pack, Overclocked: Similarities on the left, Horizons on the right.*
 
-> **In development.** There is no release yet. So far it has been tested on three graphics chips (NVIDIA, AMD and Intel), all on Windows. Linux and macOS are untested.
+> **Early test version.** Back up your worlds. Get it from the [releases page](../../releases). Most of the code was written with an AI assistant ([more about that](FAQ.md#was-this-made-with-ai)). So far it has been tested on three graphics chips (NVIDIA, AMD and Intel), all on Windows. Linux and macOS are untested.
 
 ## What it does
 
 - **Terrain, mobs and particles** are drawn by its own renderer, which leaves out what you can't see.
 - **Shader packs** made for OptiFine and Iris work. Tested with Complementary Reimagined, Bliss and AstraLex.
 - **[Overclocked](https://github.com/NiceMan9018/overclocked)** is our own shader pack, in a format made for Aetherion. It is a separate download. In our tests at 1080p it ran about three times as fast as Complementary.
-- **Other worlds** can be drawn at the same time as yours, with their own light, weather, mobs and particles. [Transitional Gateways](https://github.com/NiceMan9018/transitional-gateways) uses this for its portals.
+- **Other worlds** can be drawn at the same time as yours, with their own light, weather, mobs and particles. Our second mod, Transitional Gateways, uses this for its portals; it isn't released yet.
 - **PBR resource packs** and **Distant Horizons** are supported.
 - **Its own Video Settings screen.** Hold Shift while opening it to get Minecraft's own.
 
@@ -40,17 +40,19 @@ Two runs of the same build can differ by 5 to 10 %.
 - A graphics card with OpenGL 3.3 or newer. Some shader packs need more, but Overclocked doesn't.
 - **No Sodium, Embeddium, Iris or Oculus.** Aetherion replaces them and doesn't start next to them.
 
-## Build and install
+## Install
 
-You need Java 21.
+1. Download `aetherion_core-0.1.0-beta.jar` from the [releases page](../../releases) and put it into the `mods` folder.
+2. If you like, download `Overclocked.zip` from [its releases](https://github.com/NiceMan9018/overclocked/releases) and put it into the `shaderpacks` folder, still zipped.
+3. Pick a shader pack in the game under Options > Video Settings > Shaders.
+
+## Build it yourself
+
+You need Java 21. The jar ends up in `build/libs`.
 
 ```
 ./gradlew assemble
 ```
-
-1. Put the jar from `build/libs` into the `mods` folder.
-2. [Overclocked](https://github.com/NiceMan9018/overclocked) is a separate download: put its zip into the `shaderpacks` folder.
-3. Pick a shader pack in the game under Options > Video Settings > Shader Packs.
 
 To start the game straight from the project, run `./gradlew runClient`. To have Overclocked in there and in the tests, clone [its repository](https://github.com/NiceMan9018/overclocked) into `packs/Overclocked` first.
 

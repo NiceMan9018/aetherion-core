@@ -8,11 +8,11 @@ The API is all you need. Please use nothing outside the `api` package: the engin
 
 ## Set up
 
-Put `aetherion_core-1.0-SNAPSHOT-api.jar` into your project's `libs` folder, and in `build.gradle`:
+Put `aetherion_core-0.1.0-beta-api.jar` into your project's `libs` folder, and in `build.gradle`:
 
 ```groovy
 dependencies {
-    compileOnly files('libs/aetherion_core-1.0-SNAPSHOT-api.jar')
+    compileOnly files('libs/aetherion_core-0.1.0-beta-api.jar')
 }
 ```
 
@@ -22,7 +22,7 @@ The API jar is only for compiling. To play, you need the real Aetherion Core in 
 [[dependencies.your_mod]]
 modId = "aetherion_core"
 type = "required"
-versionRange = "[1.0-SNAPSHOT,)"
+versionRange = "[0.1.0-beta,)"
 ordering = "AFTER"
 side = "CLIENT"
 ```
@@ -91,7 +91,7 @@ Only allow this when your feed delivers exactly what the server would send.
 
 ## A complete example
 
-[Transitional Gateways](https://github.com/NiceMan9018/transitional-gateways) builds its see-through portals on this API.
+Our mod Transitional Gateways (not released yet) builds its see-through portals on this API.
 
 ## License
 

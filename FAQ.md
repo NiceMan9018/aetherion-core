@@ -67,7 +67,8 @@ If the message says that the pack **needs a newer version of Aetherion**, update
 
 - On the Intel laptop, screen recordings sometimes show older pictures for a moment. We don't know yet whether this is visible on the screen itself, too.
 - With Complementary, weak built-in graphics chips are slower than with Iris.
-- Rooms with many signs cost more than with the usual performance mods.
+- Rooms with many signs were slower than with the usual performance mods on the Intel laptop. Signs are faster since then, but we haven't measured it there again.
+- When you turn on a shader pack, the ground can be missing for a single frame.
 
 **Good to know**
 
@@ -91,7 +92,7 @@ Aetherion doesn't connect to the internet and doesn't send any data.
 
 ## Was this made with AI?
 
-Yes, with a lot of help from it: much of the code was written with an AI assistant. New features go through automatic checks in the running game, and we play with them. If something still doesn't work, please tell us.
+Yes, most of it: the code was written almost entirely by an AI assistant. A person decides what gets built and tests it on real computers. New features go through automatic checks in the running game, and we play with them. If something still doesn't work, please tell us.
 
 ## Can I put it into my modpack?
 
