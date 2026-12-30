@@ -37,6 +37,9 @@ public final class AetherionConfig {
     private static final ModConfigSpec.BooleanValue MAP_ATLAS = BUILDER
             .comment("Keep maps together in one large texture, so that a wall of maps is drawn at once.")
             .define("mapAtlas", true);
+    private static final ModConfigSpec.BooleanValue SIGN_TEXT_CACHE = BUILDER
+            .comment("Keep the finished letters of signs instead of building them again every frame. Turn off if a mod's moving text stands still.")
+            .define("signTextCache", true);
     private static final ModConfigSpec.BooleanValue LEAF_CULLING = BUILDER
             .comment("Leave out leaf faces buried four or more blocks inside a canopy (the outside looks the same).")
             .define("leafCulling", true);
@@ -113,6 +116,7 @@ public final class AetherionConfig {
     public static volatile boolean sightCulling = true;
     public static volatile boolean decorationCulling = true;
     public static volatile boolean mapAtlas = true;
+    public static volatile boolean signTextCache = true;
     public static volatile boolean leafCulling = true;
     public static volatile boolean animateUsedOnly = true;
     public static volatile boolean streamedUploads = true;
@@ -158,6 +162,7 @@ public final class AetherionConfig {
         sightCulling = SIGHT_CULLING.get();
         decorationCulling = DECORATION_CULLING.get();
         mapAtlas = MAP_ATLAS.get();
+        signTextCache = SIGN_TEXT_CACHE.get();
         leafCulling = LEAF_CULLING.get();
         animateUsedOnly = ANIMATE_USED_ONLY.get();
         streamedUploads = STREAMED_UPLOADS.get();
@@ -217,6 +222,11 @@ public final class AetherionConfig {
     public static void setMapAtlas(boolean value) {
         mapAtlas = value;
         save(MAP_ATLAS, value);
+    }
+
+    public static void setSignTextCache(boolean value) {
+        signTextCache = value;
+        save(SIGN_TEXT_CACHE, value);
     }
 
     public static void setLeafCulling(boolean value) {

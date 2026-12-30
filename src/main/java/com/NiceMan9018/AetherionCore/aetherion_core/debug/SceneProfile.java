@@ -141,7 +141,7 @@ final class SceneProfile {
             return;
         }
         boolean on = path.name().startsWith("room-on");
-        AetherionConfig.decorationCulling = AetherionConfig.mapAtlas = on || ROOM.equals("f3");
+        AetherionConfig.decorationCulling = AetherionConfig.mapAtlas = AetherionConfig.signTextCache = on || ROOM.equals("f3");
         if (ROOM.equals("f3")) {
             Minecraft minecraft = Minecraft.getInstance();
             minecraft.options.hideGui = false;
@@ -265,7 +265,7 @@ final class SceneProfile {
                 LOGGER.info("[Aetherion scene] {}: meshing at render distance {}", path.name(), RENDER_DISTANCE);
             }
             case WAIT_PACK -> {
-                if (ShaderPackManager.current() != null) {
+                if (ShaderPackManager.current() != null || com.NiceMan9018.AetherionCore.aetherion_core.nativepack.NativePacks.current() != null) {
                     next(Step.SETTLE);
                 } else if (ticks > 600) {
                     LOGGER.warn("[Aetherion scene] {}: pack {} not loaded within 600 ticks", path.name(), path.pack());
@@ -608,7 +608,7 @@ final class SceneProfile {
 
     private void restore(Minecraft minecraft) {
         AetherionConfig.sightCulling = savedSight;
-        AetherionConfig.decorationCulling = AetherionConfig.mapAtlas = SAVED_DECORATIONS;
+        AetherionConfig.decorationCulling = AetherionConfig.mapAtlas = AetherionConfig.signTextCache = SAVED_DECORATIONS;
         if (ROOM.equals("f3") && minecraft.getDebugOverlay().showDebugScreen()) {
             minecraft.getDebugOverlay().toggleOverlay();
         }

@@ -1,5 +1,6 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.debug;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.SignTextMesh;
 import com.NiceMan9018.AetherionCore.aetherion_core.AetherionConfig;
 import com.NiceMan9018.AetherionCore.aetherion_core.gpu.buffer.ImmediateUploads;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.geometry.EntityBatches;
@@ -62,6 +63,11 @@ final class UploadSelfTest {
     private final boolean savedBatches = AetherionConfig.batchEntities;
     private final boolean savedDecorations = AetherionConfig.decorationCulling;
     private final boolean savedMaps = AetherionConfig.mapAtlas;
+    private final boolean savedSigns = AetherionConfig.signTextCache;
+    private static final int SIGNS = 12;
+    /** Blocks the signs stand in for, put back at the end. */
+    private final java.util.Map<net.minecraft.core.BlockPos, net.minecraft.world.level.block.state.BlockState> signSpots = new java.util.LinkedHashMap<>();
+    private volatile net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> signLevel;
     private final List<UUID> frames = new ArrayList<>();
     private static final int FRAMES = 12;
     private static final int MOBS = 12;
@@ -110,6 +116,7 @@ final class UploadSelfTest {
                 AetherionConfig.batchEntities = true;
                 AetherionConfig.decorationCulling = true;
                 AetherionConfig.mapAtlas = true;
+                AetherionConfig.signTextCache = true;
                 capture = Capture.WAIT;
             }
             case WAIT -> {
@@ -122,6 +129,7 @@ final class UploadSelfTest {
                     AetherionConfig.batchEntities = false;
                     AetherionConfig.decorationCulling = false;
                     AetherionConfig.mapAtlas = false;
+                    AetherionConfig.signTextCache = false;
                     capture = Capture.ARMED;
                 }
             }
@@ -224,11 +232,13 @@ final class UploadSelfTest {
             AetherionConfig.batchEntities = false;
             AetherionConfig.decorationCulling = false;
             AetherionConfig.mapAtlas = false;
+            AetherionConfig.signTextCache = false;
         } else if (ticks == 40) {
             ImmediateUploads.streamedDraws = 0;
             ImmediateUploads.fallbackDraws = 0;
             ImmediateUploads.ringIndexDraws = 0;
             EntityBatches.draws = EntityBatches.changes = 0;
+            SignTextMesh.recorded = SignTextMesh.replayed = SignTextMesh.sidesLeftOut = 0;
             com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut = com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept = 0;
             if (!listening) {
                 listening = true;
@@ -262,6 +272,9 @@ final class UploadSelfTest {
             check.accept(String.format(Locale.ROOT, "uploads: faces of item frames and items that point away are left out (%d of %d frames there; %d faces left out, %d kept)",
                             framesThere, FRAMES, com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut, com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept),
                     framesThere == FRAMES && com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesLeftOut > 0 && com.NiceMan9018.AetherionCore.aetherion_core.gpu.vertex.FastQuadWriter.facesKept > 0);
+            check.accept(String.format(Locale.ROOT, "uploads: text on signs is prepared once, the far side left out (%d signs; %d sides recorded, %d drawn from it, %d left out)",
+                    signSpots.size(), SignTextMesh.recorded, SignTextMesh.replayed, SignTextMesh.sidesLeftOut),
+                    signSpots.size() >= SIGNS * 3 / 4 && SignTextMesh.recorded > 0 && SignTextMesh.replayed > SignTextMesh.recorded && SignTextMesh.sidesLeftOut > 0);
             check.accept(String.format(Locale.ROOT, "uploads: maps share a texture (%d in use)", com.NiceMan9018.AetherionCore.aetherion_core.gpu.texture.MapAtlas.pages()), com.NiceMan9018.AetherionCore.aetherion_core.gpu.texture.MapAtlas.pages() == 1);
             if (org.lwjgl.opengl.GL.getCapabilities().OpenGL45 && com.NiceMan9018.AetherionCore.aetherion_core.core.MappedMemory.works()) {
                 check.accept(String.format(Locale.ROOT, "uploads: immediate draws read the stream ring (%d streamed, %d with sorted indices, %d fell back; %s)",
@@ -290,11 +303,22 @@ final class UploadSelfTest {
         AetherionConfig.batchEntities = savedBatches;
         AetherionConfig.decorationCulling = savedDecorations;
         AetherionConfig.mapAtlas = savedMaps;
+        AetherionConfig.signTextCache = savedSigns;
         if (savedClouds != null) {
             minecraft.options.cloudStatus().set(savedClouds);
             savedClouds = null;
         }
         MinecraftServer server = minecraft.getSingleplayerServer();
+        if (server != null && !signSpots.isEmpty()) {
+            var spots = new java.util.LinkedHashMap<>(signSpots);
+            signSpots.clear();
+            server.execute(() -> {
+                ServerLevel level = server.getLevel(signLevel);
+                if (level != null) {
+                    spots.forEach((pos, state) -> level.setBlock(pos, state, 2 | 16));
+                }
+            });
+        }
         if (server != null && !stands.isEmpty()) {
             List<UUID> ids = new ArrayList<>(stands);
             ids.addAll(frames);
@@ -345,6 +369,34 @@ final class UploadSelfTest {
         }
     }
 
+    /** Signs in the air, standing and hanging, turned to every side: plain, coloured, glowing, underlined and empty text on both sides. */
+    private void placeSigns(ServerLevel level, Vec3 cameraPos, Vec3 forward, Vec3 right, float yaw) {
+        signLevel = level.dimension();
+        for (int i = 0; i < SIGNS; i++) {
+            var pos = net.minecraft.core.BlockPos.containing(cameraPos.add(forward.scale(6.5)).add(right.scale((i % 6 - 2.5) * 1.4)).add(0.0, i < 6 ? 3.0 : 0.0, 0.0));
+            var old = level.getBlockState(pos);
+            if (!old.isAir() || signSpots.containsKey(pos)) {
+                continue;
+            }
+            var block = i % 3 == 2 ? net.minecraft.world.level.block.Blocks.CHERRY_HANGING_SIGN : net.minecraft.world.level.block.Blocks.OAK_SIGN;
+            int turned = net.minecraft.world.level.block.state.properties.RotationSegment.convertToSegment(yaw + 180.0F) + new int[] {0, 8, 2, 14, 4, 6}[i % 6];
+            signSpots.put(pos, old);
+            level.setBlock(pos, block.defaultBlockState().setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.ROTATION_16, turned & 15), 2 | 16);
+            if (level.getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.SignBlockEntity sign) {
+                for (boolean front : new boolean[] {true, false}) {
+                    var text = new net.minecraft.world.level.block.entity.SignText()
+                            .setMessage(0, Component.literal(front ? "Front " + i : "Back " + i))
+                            .setMessage(1, Component.literal("bold").withStyle(net.minecraft.ChatFormatting.BOLD, net.minecraft.ChatFormatting.UNDERLINE))
+                            .setMessage(2, Component.literal("slant").withStyle(net.minecraft.ChatFormatting.ITALIC, net.minecraft.ChatFormatting.RED))
+                            .setColor(net.minecraft.world.item.DyeColor.byId(i))
+                            .setHasGlowingText(i % 2 == 1);
+                    sign.setText(text, front);
+                }
+                level.sendBlockUpdated(pos, sign.getBlockState(), sign.getBlockState(), 2);
+            }
+        }
+    }
+
     private void spawnStands(Minecraft minecraft, Vec3 cameraPos, float yaw) {
         MinecraftServer server = minecraft.getSingleplayerServer();
         if (server == null || minecraft.level == null) {
@@ -367,6 +419,7 @@ final class UploadSelfTest {
             loose.forEach(Entity::discard);
             clearedItems = loose.size();
             spawnFrames(level, cameraPos, forward, right);
+            placeSigns(level, cameraPos, forward, right, yaw);
             for (int i = 0; i < 2; i++) {
                 Vec3 at = cameraPos.add(forward.scale(3.5)).add(right.scale(i == 0 ? -0.8 : 0.8));
                 int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(at.x), Mth.floor(at.z));

@@ -36,6 +36,7 @@ final class OptionsScreenSelfTest {
             Map.entry("sight_culling", "Performance"),
             Map.entry("decoration_culling", "Performance"),
             Map.entry("map_atlas", "Performance"),
+            Map.entry("sign_text_cache", "Performance"),
             Map.entry("build_threads", "Performance"), Map.entry("compat_backend", "Performance"),
             Map.entry("laptop_preset", "Performance"),
             Map.entry("shader_pack", "Shaders"), Map.entry("shader_pack_off", "Shaders"), Map.entry("pack_settings", "Shaders"),

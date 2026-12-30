@@ -75,6 +75,10 @@ final class PackCompare {
         CHART,
         /** The far end of a hall in the air that is open to the north only: the sky's light from 14 down to 0 along its floor. */
         HALL,
+        /** Dark and white walls in the air at {@link #HAZE_DISTANCES}, to the west, north and east; the direction is the world's. */
+        HAZE,
+        /** The landscape, in a direction of the world's. */
+        LAND,
         /** The game has made its framebuffer again, as for another size of the window; {@code plain} is the same without. */
         REMADE,
         /** A portal right in front, with that world behind it. */
@@ -103,7 +107,7 @@ final class PackCompare {
         }
 
         boolean chart() {
-            return this == CHART || this == HALL;
+            return this == CHART || this == HALL || this == HAZE;
         }
 
         @Nullable
@@ -162,6 +166,24 @@ final class PackCompare {
             IntStream.of(500, 1500, 3000, 4500, 6000, 7500, 9000, 10500, 11500, 12500, 18000)
                     .mapToObj(time -> new Scene("h" + time, 30, time <= 6000 ? 180 : 0, 16, time, Setup.CHART)),
             IntStream.of(6000, 11500, 18000).mapToObj(time -> new Scene("hall" + time, 30, 180, 12, time, Setup.HALL))).toList();
+    /** {@code -PpackCompareSet=haze}: how much the air hides, by distance, direction and time. */
+    private static final List<Scene> HAZE = Stream.concat(
+            Stream.of("w1000", "w6000", "w11000", "w12000", "w12700", "w13300", "w18000",
+                            "n6000", "n11000", "n12000", "n12700", "n13300", "n18000", "e500", "e23300")
+                    .map(name -> new Scene(name, 40, worldYaw(name.charAt(0)), 0, Integer.parseInt(name.substring(1)), Setup.HAZE)),
+            Stream.of("lw12000", "lw12300", "lw12500", "lw13000", "ln12000", "le12000", "ls12000", "lw12700", "ln12700", "lw6000", "ln6000", "lw18000")
+                    .map(name -> new Scene(name, 14, worldYaw(name.charAt(1)), 6, Integer.parseInt(name.substring(2)), Setup.LAND))).toList();
+    private static final int[] HAZE_DISTANCES = {12, 24, 40, 56, 72, 90, 108, 126, 144};
+
+    private static float worldYaw(char side) {
+        return switch (side) {
+            case 'w' -> 90.0F;
+            case 'n' -> 180.0F;
+            case 'e' -> 270.0F;
+            default -> 0.0F;
+        };
+    }
+
     /** Three rows of seven, each as high as its number. Packs treat wool and concrete in ways of their own. */
     private static final List<Block> CUBES = List.of(
             Blocks.SNOW_BLOCK, Blocks.SAND, Blocks.STONE, Blocks.GRAVEL, Blocks.DIRT, Blocks.GRASS_BLOCK, Blocks.COBBLESTONE,
@@ -173,7 +195,7 @@ final class PackCompare {
     /** The set, or only the scenes named after it: {@code things:mobs:third}. {@code any:noon:mobs:h500} takes them from all sets. */
     private static final String[] SET = System.getProperty("aetherion.packCompareSet", "views").split(":");
     private static final List<Scene> SCENES = (SET[0].equals("things") ? THINGS : SET[0].equals("moves") ? MOVES
-            : SET[0].equals("hours") ? HOURS : SET[0].equals("any") ? Stream.of(VIEWS, THINGS, MOVES, HOURS).flatMap(List::stream).toList() : VIEWS).stream()
+            : SET[0].equals("hours") ? HOURS : SET[0].equals("haze") ? HAZE : SET[0].equals("any") ? Stream.of(VIEWS, THINGS, MOVES, HOURS, HAZE).flatMap(List::stream).toList() : VIEWS).stream()
             .filter(scene -> SET.length == 1 || List.of(SET).contains(scene.name)).toList();
     private static final boolean SHORT = !SET[0].equals("views");
     private static final String TAG = "aetherion_compare";
@@ -600,6 +622,27 @@ final class PackCompare {
                     boolean inside = Math.abs(pos.getX() - middle.getX()) < 4 && pos.getZ() <= middle.getZ() && pos.getY() >= middle.getY() && pos.getY() < middle.getY() + 5;
                     if (!inside) {
                         put(level, pos.immutable(), Blocks.STONE);
+                    }
+                }
+            }
+            case LAND -> turned = scene.yaw - startYaw;
+            case HAZE -> {
+                turned = scene.yaw - startYaw;
+                BlockPos middle = BlockPos.containing(at);
+                at = middle.getBottomCenter();
+                Vec3 eye = at.add(0.0, player.getEyeHeight(), 0.0);
+                for (float side : new float[] {90.0F, 180.0F, 270.0F}) {
+                    for (int i = 0; i < HAZE_DISTANCES.length * 2; i++) {
+                        // Eight degrees from one distance to the next, a dark wall and a white one for each.
+                        Vec3 ahead = Vec3.directionFromRotation(0.0F, side + (i / 2 - 4) * 8.0F + (i % 2 == 0 ? -2.0F : 2.0F));
+                        int distance = HAZE_DISTANCES[i / 2];
+                        int half = Math.max(distance / 45, 0);
+                        BlockPos wall = BlockPos.containing(eye.add(ahead.scale(distance)));
+                        for (int a = -half; a <= half; a++) {
+                            for (int b = -half; b <= half; b++) {
+                                put(level, side == 180.0F ? wall.offset(a, b, 0) : wall.offset(0, b, a), i % 2 == 0 ? Blocks.COAL_BLOCK : Blocks.SNOW_BLOCK);
+                            }
+                        }
                     }
                 }
             }
