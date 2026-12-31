@@ -26,6 +26,8 @@ public final class RenderSection {
     /** Bumped whenever the section changes; a build started at an older version is discarded. */
     public volatile int version;
     public boolean dirty = true;
+    /** The {@link #version} of what is on screen. */
+    public int shownVersion;
     public boolean important;
     /** Its newest build was urgent (a block just placed or broken): the result goes ahead of the others. */
     public volatile boolean urgentResult;

@@ -532,7 +532,15 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         BlockPos eye = BlockPos.containing(origin);
         boolean eyeInSolid = (spectator || origin != camera.getPosition()) && level.getBlockState(eye).isSolidRender(level, eye);
         int radius = minecraft.options.getEffectiveRenderDistance();
-        beginFrame(camera.getPosition(), origin, frustum, !eyeInSolid, radius, vanillaFog.captureVanilla());
+        FogParams frameFog = vanillaFog.captureVanilla();
+        beginFrame(camera.getPosition(), origin, frustum, !eyeInSolid, radius, frameFog);
+        if (fillAtOnce) {
+            fillAtOnce = false;
+            fill(camera.getPosition(), origin, frustum, !eyeInSolid, radius, frameFog);
+        }
+        if (!awaited.isEmpty()) {
+            showAwaited(camera.getPosition(), origin, frustum, !eyeInSolid, radius, frameFog);
+        }
         // Through an opening the lines would start on the wrong side of it.
         boolean lines = AetherionConfig.sightCulling && lastOcclusion && origin == camera.getPosition();
         if (lines) {
@@ -541,6 +549,71 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
         if (sightGrid != null) {
             sight.beginFrame(sightGrid, origin.x, origin.y, origin.z, lines);
         }
+    }
+
+    /** The longest a frame waits for {@link #showNextFrame}. */
+    private static final long AWAIT_NANOS = 50_000_000L;
+    private final ObjectArrayList<RenderSection> awaited = new ObjectArrayList<>();
+
+    /**
+     * The block at {@code pos} was just switched between drawn and left out: the next frame has it, rather than the one
+     * after its section has been meshed. Without that a portal that gets its surface back is an empty frame for a moment.
+     */
+    public void showNextFrame(BlockPos pos) {
+        RenderSection section = sections.get(SectionPos.asLong(pos));
+        if (section != null && section.built && !awaited.contains(section)) {
+            awaited.add(section);
+        }
+    }
+
+    private void showAwaited(Vec3 position, Vec3 origin, Frustum frustum, boolean occlusionAllowed, int radius, FogParams frameFog) {
+        long start = System.nanoTime();
+        // Sections out of sight are not meshed now, and nobody would see it.
+        awaited.removeIf(section -> section.removed || !visible.contains(section));
+        while (awaited.stream().anyMatch(section -> !section.removed && section.shownVersion != section.version)
+                && System.nanoTime() - start < AWAIT_NANOS) {
+            java.util.concurrent.locks.LockSupport.parkNanos(100_000L);
+            beginFrame(position, origin, frustum, occlusionAllowed, radius, frameFog);
+        }
+        awaited.clear();
+    }
+
+    /** The longest the first frame after a rebuild waits for its terrain. */
+    private static final long FILL_NANOS = 250_000_000L;
+    /** It ends early once nothing new has arrived for this long: longer than between two searches. */
+    private static final long FILL_QUIET_NANOS = 60_000_000L;
+    private boolean fillAtOnce;
+    /** The draws of the last frame that waited for its terrain, right after waiting (self-test). */
+    public static int filledCommands;
+
+    /**
+     * This renderer replaces one that was drawing the same world (another shader pack, other settings): its first
+     * frame waits for what is in view. Without that it is a picture with no ground.
+     */
+    public void fillFirstFrame() {
+        fillAtOnce = true;
+    }
+
+    private void fill(Vec3 position, Vec3 origin, Frustum frustum, boolean occlusionAllowed, int radius, FogParams frameFog) {
+        long start = System.nanoTime();
+        int before = gpu.commandCount();
+        // Some sections in view may not be buildable yet (chunks at the edge): the wait ends when nothing new comes.
+        long progress = start;
+        int missing = Integer.MAX_VALUE;
+        int inView = 0;
+        for (long now = start; now - start < FILL_NANOS && now - progress < FILL_QUIET_NANOS; now = System.nanoTime()) {
+            java.util.concurrent.locks.LockSupport.parkNanos(200_000L);
+            beginFrame(position, origin, frustum, occlusionAllowed, radius, frameFog);
+            int left = unbuiltVisible();
+            if (left < missing || visible.size() > inView) {
+                progress = now;
+            }
+            missing = Math.min(missing, left);
+            inView = Math.max(inView, visible.size());
+        }
+        filledCommands = gpu.commandCount();
+        LOGGER.info("Rebuilt the terrain in view in {} ms ({} sections, {} still missing, {} draws where there were {}, last new one after {} ms)",
+                (System.nanoTime() - start) / 1_000_000L, visible.size(), unbuiltVisible(), filledCommands, before, (progress - start) / 1_000_000L);
     }
 
     /** The opaque blocks around the camera, only kept for the player's world and while they are used. */
@@ -887,6 +960,7 @@ public final class TerrainRenderer implements BuildTarget, AutoCloseable {
     }
 
     private void finishBuild(RenderSection section, long visibility, @Nullable long[] opaque, List<BlockEntity> local, List<BlockEntity> global) {
+        section.shownVersion = section.version;
         if (Math.abs(section.x - cameraSectionX) <= 1 && Math.abs(section.y - cameraSectionY) <= 1
                 && Math.abs(section.z - cameraSectionZ) <= 1 && !Arrays.equals(section.opaque, opaque)) {
             nearChanged = true;

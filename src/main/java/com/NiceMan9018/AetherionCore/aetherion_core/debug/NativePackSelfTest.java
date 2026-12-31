@@ -157,6 +157,11 @@ final class NativePackSelfTest {
             case MODE -> {
                 if (NativePacks.framesRun >= framesBefore + FRAMES && settled || ticks > 800) {
                     verifyMode(minecraft);
+                    Boolean instancing = ModCompatSelfTest.flywheelBackendOn();
+                    if (instancing != null) {
+                        check.accept(name() + ": Flywheel's instancing is off while the pack draws the world (backend on: "
+                                + instancing + ")", !instancing);
+                    }
                     if (PORTALS_ONLY) {
                         openPortal(minecraft, Portal.SAME);
                         return false;
@@ -394,6 +399,11 @@ final class NativePackSelfTest {
                     check.accept("own format: the time of day stood still for the pictures (moved by, times: " + strayTimes + ")",
                             strayTimes.keySet().stream().allMatch(moved -> Math.abs(moved) <= 1));
                     check.accept("own format: off", ShaderPackManager.currentName() == null && !NativePacks.isActive());
+                    Boolean instancingAfter = ModCompatSelfTest.flywheelBackendOn();
+                    if (instancingAfter != null) {
+                        check.accept("own format: Flywheel's instancing is back on after the pack (backend on: " + instancingAfter + ")",
+                                instancingAfter);
+                    }
                     likeWithout(minecraft, "the game's own picture is back without the pack");
                     return finish(minecraft);
                 }

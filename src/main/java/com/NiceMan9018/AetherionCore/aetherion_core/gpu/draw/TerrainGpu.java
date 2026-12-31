@@ -230,6 +230,12 @@ public final class TerrainGpu implements AutoCloseable {
             beginPackLayer(routed, modelView, projection, clipPlane);
             return;
         }
+        beginOwnLayer(layer, modelView, projection, fog, lightmap, clipPlane);
+    }
+
+    /** With Aetherion's own program: no shader pack draws this layer. */
+    private void beginOwnLayer(TerrainLayer layer, Matrix4f modelView, Matrix4f projection, FogParams fog, int lightmap,
+                               @Nullable float[] clipPlane) {
         TerrainProgram program = programs[layer.ordinal()];
         GL20C.glUseProgram(program.id);
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -243,13 +249,15 @@ public final class TerrainGpu implements AutoCloseable {
         GL20C.glUniform1f(program.fogEnd, fog.end);
         GL20C.glUniform4f(program.fogColor, fog.color[0], fog.color[1], fog.color[2], fog.color[3]);
         GL20C.glUniform4f(program.colorModulator, color[0], color[1], color[2], color[3]);
-        if (clipPlane != null) {
-            GL20C.glUniform4f(program.clipPlane, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
-        } else {
-            GL20C.glUniform4f(program.clipPlane, 0.0F, 0.0F, 0.0F, 1.0F);
-        }
+        setClipPlane(program.clipPlane, clipPlane);
         // Meshes made for a pack in Aetherion's format carry their occlusion in the opacity.
         GL20C.glUniform1i(program.separateAo, separateAo ? 1 : 0);
+        bindTextures(program, lightmap);
+        bindMeshes();
+        currentProgram = program;
+    }
+
+    private static void bindTextures(TerrainProgram program, int lightmap) {
         // Same texture units vanilla's terrain shaders use: Sampler0 -> 0, Sampler2 -> 1.
         GL20C.glUniform1i(program.blockTex, 0);
         GL20C.glUniform1i(program.lightTex, 1);
@@ -258,11 +266,23 @@ public final class TerrainGpu implements AutoCloseable {
         RenderSystem.bindTexture(lightmap != 0 ? lightmap : RenderSystem.getShaderTexture(2));
         RenderSystem.activeTexture(GL13C.GL_TEXTURE0);
         RenderSystem.bindTexture(atlas);
+    }
+
+    private static final float[] CLIP_NOTHING = {0.0F, 0.0F, 0.0F, 1.0F};
+
+    /** The exit plane of a portal world, or one that keeps everything. */
+    private static void setClipPlane(int location, @Nullable float[] plane) {
+        if (location >= 0) {
+            GL20C.glUniform4fv(location, plane != null ? plane : CLIP_NOTHING);
+        }
+    }
+
+    /** What every way of drawing takes the vertices and, when drawn indirectly, the commands from. */
+    private void bindMeshes() {
         GL30C.glBindVertexArray(vertexArray);
         if (commands.indirect != null) {
             GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, commands.indirect.buffer());
         }
-        currentProgram = program;
     }
 
     /**
@@ -274,29 +294,15 @@ public final class TerrainGpu implements AutoCloseable {
         packShader = shader;
         shader.setDefaultUniforms(VertexFormat.Mode.QUADS, modelView, projection, Minecraft.getInstance().getWindow());
         shader.apply();
-        // GlslPatcher.injectClipDistance: the exit plane of a portal world, else one that keeps everything.
-        int clip = GL20C.glGetUniformLocation(shader.getId(), "aetherion_ClipPlane");
-        if (clip >= 0) {
-            if (clipPlane != null) {
-                GL20C.glUniform4f(clip, clipPlane[0], clipPlane[1], clipPlane[2], clipPlane[3]);
-            } else {
-                GL20C.glUniform4f(clip, 0.0F, 0.0F, 0.0F, 1.0F);
-            }
-        }
-        GL30C.glBindVertexArray(vertexArray);
-        if (commands.indirect != null) {
-            GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, commands.indirect.buffer());
-        }
+        setClipPlane(PackPipelines.clipPlaneLocation(shader), clipPlane);
+        bindMeshes();
         currentProgram = null;
     }
 
     /** Draws the following regions with {@code program}. */
     public void beginCompact(CompactProgram program, Matrix4f modelView, Matrix4f projection, @Nullable float[] clipPlane) {
         program.begin(modelView, projection, clipPlane);
-        GL30C.glBindVertexArray(vertexArray);
-        if (commands.indirect != null) {
-            GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, commands.indirect.buffer());
-        }
+        bindMeshes();
         currentProgram = null;
         compactProgram = program;
     }

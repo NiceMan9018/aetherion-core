@@ -1,5 +1,7 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.portal;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.ShaderPackManager;
+import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.HandPass;
 import com.NiceMan9018.AetherionCore.aetherion_core.api.viewport.PortalShape;
 import com.NiceMan9018.AetherionCore.aetherion_core.api.viewport.ViewportDescriptor;
 import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
@@ -425,6 +427,9 @@ public final class PortalRenderer {
     /**
      * Depth := portal plane, so A's translucent pass sorts against the surface. Around an opening it is the screen itself:
      * nothing of A is in front.
+     *
+     * <p>A shader pack's hand is drawn afterwards into the same depth, in a slice of its own in front of the world: a surface
+     * nearer than that (the screen itself, or a portal the camera all but touches) would leave no hands on the screen.
      */
     private static void portalDepth(float[] quad, Matrix4f quadTransform, int bit) {
         RenderSystem.disableBlend();
@@ -435,8 +440,14 @@ public final class PortalRenderer {
         RenderSystem.depthFunc(GL11C.GL_ALWAYS);
         GlStateManager._stencilFunc(GL11C.GL_EQUAL, bit, 0xFF);
         GlStateManager._stencilOp(GL11C.GL_KEEP, GL11C.GL_KEEP, GL11C.GL_KEEP);
+        boolean packHand = NativePacks.isActive() || ShaderPackManager.current() != null;
+        program.keepBehind(packHand ? HIND_EDGE_OF_HANDS : 0.0F);
         program.drawSurface(quad, quadTransform);
+        program.keepBehind(0.0F);
     }
+
+    /** Just behind the farthest depth of a pack's hand. */
+    private static final float HIND_EDGE_OF_HANDS = 0.5F + 0.5F * HandPass.HAND_DEPTH + 1.0E-4F;
 
     private static void restoreState() {
         GlStateManager._stencilFunc(GL11C.GL_ALWAYS, 0, 0xFF);

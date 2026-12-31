@@ -68,7 +68,6 @@ If the message says that the pack **needs a newer version of Aetherion**, update
 - On the Intel laptop, screen recordings sometimes show older pictures for a moment. We don't know yet whether this is visible on the screen itself, too.
 - With Complementary, weak built-in graphics chips are slower than with Iris.
 - Rooms with many signs were slower than with the usual performance mods on the Intel laptop. Signs are faster since then, but we haven't measured it there again.
-- When you turn on a shader pack, the ground can be missing for a single frame.
 
 **Good to know**
 

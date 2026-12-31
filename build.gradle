@@ -159,6 +159,11 @@ neoForge {
             // Optional, with -PsceneProfile: -PsceneRoom=frames|paintings|signs|f3 measures that room instead.
             systemProperty 'aetherion.sceneRoom', providers.gradleProperty('sceneRoom').getOrElse('')
             systemProperty 'aetherion.particleProfile', providers.gradleProperty('particleProfile').isPresent().toString()
+            // Optional: -PblockTest=<mod id>,... checks that every block of those mods still shows under -PblockPacks (debug/ModBlockTest.java).
+            if (providers.gradleProperty('blockTest').isPresent()) {
+                systemProperty 'aetherion.blockTest', providers.gradleProperty('blockTest').get()
+                systemProperty 'aetherion.blockPacks', providers.gradleProperty('blockPacks').getOrElse('Overclocked#horizons,ComplementaryReimagined_r5.10.1.zip')
+            }
             // Optional: -PpackZoo=<pack>,<pack>,... takes pictures of every block and mob under each (debug/PackZoo.java); -PpackZooSet=blocks|mobs|all|kinds.
             if (providers.gradleProperty('packZoo').isPresent()) {
                 systemProperty 'aetherion.packZoo', providers.gradleProperty('packZoo').get()

@@ -122,12 +122,16 @@ public abstract class LevelRendererMixin {
         aetherion$destroy();
         LevelRenderer self = (LevelRenderer) (Object) this;
         if (level != null && minecraft.levelRenderer == self) {
-            if (aetherion$builtFor == level) {
+            boolean again = aetherion$builtFor == level;
+            if (again) {
                 TerrainRenderer.settingsChanged();
             }
             aetherion$builtFor = level;
             boolean expected = TerrainRenderer.expected(level);
             aetherion$terrain = aetherion$vanillaSections ? null : TerrainRenderer.create(minecraft, level, self);
+            if (again && aetherion$terrain != null) {
+                aetherion$terrain.fillFirstFrame();
+            }
             if (expected && aetherion$terrain == null && !aetherion$vanillaSections) {
                 aetherion$vanillaSections = true;
                 try {

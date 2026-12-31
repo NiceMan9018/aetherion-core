@@ -548,6 +548,11 @@ public final class PackPipelines {
         }
     }
 
+    /** Where a {@link #terrainShader} takes its clip plane, -1 if it does not. */
+    public static int clipPlaneLocation(ShaderInstance shader) {
+        return shader instanceof PackShaderInstance pack ? pack.clipPlaneLocation : -1;
+    }
+
     /**
      * The pack program for Aetherion's terrain layer drawn with vanilla shader {@code vanillaShader}'s
      * role, compiled for the extended terrain vertex (Phase 4b.5b); null to draw it with Aetherion's own.

@@ -89,6 +89,9 @@ public final class SelfTest {
     @Nullable
     private static final String PACK_ZOO = System.getProperty("aetherion.packZoo");
     private static PackZoo packZoo;
+    /** {@code -PblockTest=<mods>}: only whether each of their blocks still shows under shader packs (ModBlockTest). */
+    private static final String BLOCK_TEST = System.getProperty("aetherion.blockTest");
+    private static ModBlockTest blockTest;
     /** {@code -PnativeTest}: only the checks of packs in Aetherion's own format (NativePackSelfTest). */
     private static final boolean NATIVE_ONLY = System.getProperty("aetherion.nativeTest") != null;
     private static NativePackSelfTest nativeTest;
@@ -183,6 +186,12 @@ public final class SelfTest {
                             withoutPlayersPack();
                             packCompare = new PackCompare(PACK_COMPARE, minecraft);
                             stage = Stage.COMPARE;
+                        } else if (BLOCK_TEST != null) {
+                            clearWeather(minecraft);
+                            startAtFixedSpot(minecraft);
+                            withoutPlayersPack();
+                            blockTest = new ModBlockTest(BLOCK_TEST, System.getProperty("aetherion.blockPacks", ""));
+                            stage = Stage.COMPARE;
                         } else if (PACK_ZOO != null) {
                             clearWeather(minecraft);
                             startAtFixedSpot(minecraft);
@@ -237,7 +246,8 @@ public final class SelfTest {
                     }
                 }
                 case COMPARE -> {
-                    if (packZoo != null ? packZoo.tick(minecraft) : packCompare.tick(minecraft)) {
+                    if (blockTest != null ? blockTest.tick(minecraft)
+                            : packZoo != null ? packZoo.tick(minecraft) : packCompare.tick(minecraft)) {
                         restorePlayersPack();
                         stage = Stage.DONE;
                         minecraft.stop();

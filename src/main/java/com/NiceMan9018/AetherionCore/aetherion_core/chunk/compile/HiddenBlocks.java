@@ -1,5 +1,6 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.chunk.compile;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.chunk.TerrainRenderer;
 import com.NiceMan9018.AetherionCore.aetherion_core.world.RenderWorldContext;
 import com.NiceMan9018.AetherionCore.aetherion_core.world.WorldContextManager;
 import it.unimi.dsi.fastutil.longs.LongIterator;
@@ -72,5 +73,9 @@ public final class HiddenBlocks {
     private static void remesh(ClientLevel level, BlockPos pos) {
         BlockState state = level.getBlockState(pos);
         level.sendBlockUpdated(pos, state, state, Block.UPDATE_IMMEDIATE);
+        TerrainRenderer terrain = TerrainRenderer.primary();
+        if (terrain != null && level == Minecraft.getInstance().level) {
+            terrain.showNextFrame(pos);
+        }
     }
 }

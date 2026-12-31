@@ -8,11 +8,11 @@ The API is all you need. Please use nothing outside the `api` package: the engin
 
 ## Set up
 
-Put `aetherion_core-0.1.0-beta-api.jar` into your project's `libs` folder, and in `build.gradle`:
+Put `aetherion_core-0.1.1-beta-api.jar` into your project's `libs` folder, and in `build.gradle`:
 
 ```groovy
 dependencies {
-    compileOnly files('libs/aetherion_core-0.1.0-beta-api.jar')
+    compileOnly files('libs/aetherion_core-0.1.1-beta-api.jar')
 }
 ```
 

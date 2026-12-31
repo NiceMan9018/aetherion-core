@@ -96,7 +96,7 @@ final class ModCompatSelfTest {
 
     /** Flywheel's {@code BackendManager.isBackendOn()}, or null without Flywheel (no compile dependency). */
     @Nullable
-    private static Boolean flywheelBackendOn() {
+    static Boolean flywheelBackendOn() {
         try {
             return (Boolean) Class.forName("dev.engine_room.flywheel.api.backend.BackendManager").getMethod("isBackendOn").invoke(null);
         } catch (ReflectiveOperationException | LinkageError e) {

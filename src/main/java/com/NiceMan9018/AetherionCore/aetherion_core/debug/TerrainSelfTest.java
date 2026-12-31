@@ -37,7 +37,7 @@ final class TerrainSelfTest {
 
     private enum Mode { MODERN, COMPAT, VANILLA }
 
-    private enum Step { SETUP, SETTLE, OCCLUSION_OFF, ENTITY_CULL, SIGHT, ROOM, LEAF_CULL, UPLOADS, TRANSLUCENT, OPTIONS, BLINDNESS, MEASURE, ROTATE, NEXT }
+    private enum Step { SETUP, SETTLE, OCCLUSION_OFF, ENTITY_CULL, SIGHT, ROOM, LEAF_CULL, UPLOADS, TRANSLUCENT, OPTIONS, BLINDNESS, REBUILD, MEASURE, ROTATE, NEXT }
 
     private final BiConsumer<String, Boolean> check;
     private final List<Mode> modes = new ArrayList<>();
@@ -56,6 +56,7 @@ final class TerrainSelfTest {
     /** While set, the pinned camera turns 0.5 degrees per frame, so the view changes every frame. */
     private static volatile boolean rotating;
     private static volatile long frames;
+    private static int rebuildDraws;
     private long measureStart;
     private float savedYaw;
 
@@ -239,6 +240,19 @@ final class TerrainSelfTest {
                     check.accept(String.format(Locale.ROOT, "%s: fog culling hides sections in blindness fog (%d culled, %d left visible)",
                             mode, stats.fogCulled, stats.visible), stats.fogCulled > 0 && stats.visible < stats.reachable);
                     minecraft.player.removeEffect(MobEffects.BLINDNESS);
+                } else if (ticks == 60) {
+                    next(Step.REBUILD);
+                }
+            }
+            case REBUILD -> {
+                // Another shader pack or setting rebuilds the terrain in place: the next frame must not be without it.
+                if (ticks == 1) {
+                    rebuildDraws = TerrainRenderer.primary().stats.commands;
+                    TerrainRenderer.filledCommands = -1;
+                    minecraft.levelRenderer.allChanged();
+                } else if (ticks == 5) {
+                    check.accept(String.format(Locale.ROOT, "%s: the first frame after a rebuild has its terrain (%d draws, %d before)",
+                            mode, TerrainRenderer.filledCommands, rebuildDraws), TerrainRenderer.filledCommands >= rebuildDraws * 9 / 10);
                 } else if (ticks == 60) {
                     next(Step.MEASURE);
                 }

@@ -1,5 +1,6 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.mixin.compat;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.nativepack.NativePacks;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.ShaderPackManager;
 import com.NiceMan9018.AetherionCore.aetherion_core.shader.pipeline.PackPipelines;
 import org.spongepowered.asm.mixin.Mixin;
@@ -21,7 +22,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class FlywheelShaderStateMixin {
     @Inject(method = "isShaderPackInUse()Z", at = @At("HEAD"), cancellable = true, require = 0)
     private void aetherion$packInUse(CallbackInfoReturnable<Boolean> cir) {
-        if (ShaderPackManager.routesGeometry()) {
+        // A pack in Aetherion's own format draws the world into its own targets, over anything drawn
+        // past it, so it counts as well.
+        if (ShaderPackManager.routesGeometry() || NativePacks.current() != null) {
             cir.setReturnValue(true);
         }
     }

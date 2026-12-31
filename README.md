@@ -12,7 +12,7 @@ A rendering engine for Minecraft 1.21.1 on NeoForge. It replaces Sodium and Iris
 ## What it does
 
 - **Terrain, mobs and particles** are drawn by its own renderer, which leaves out what you can't see.
-- **Shader packs** made for OptiFine and Iris work. Tested with Complementary Reimagined, Bliss and AstraLex.
+- **Many shader packs** made for OptiFine and Iris work, but not all of them, and Iris supports more. Compared with Iris so far: Complementary Reimagined, Bliss and AstraLex.
 - **[Overclocked](https://github.com/NiceMan9018/overclocked)** is our own shader pack, in a format made for Aetherion. It is a separate download. In our tests at 1080p it ran about three times as fast as Complementary.
 - **Other worlds** can be drawn at the same time as yours, with their own light, weather, mobs and particles. Our second mod, [Transitional Gateways](https://github.com/NiceMan9018/transitional-gateways), uses this for its portals. It is a separate download.
 - **PBR resource packs** and **Distant Horizons** are supported.
@@ -42,7 +42,7 @@ Two runs of the same build can differ by 5 to 10 %.
 
 ## Install
 
-1. Download `aetherion_core-0.1.0-beta.jar` from the [releases page](../../releases) and put it into the `mods` folder.
+1. Download `aetherion_core-0.1.1-beta.jar` from the [releases page](../../releases) and put it into the `mods` folder.
 2. If you like, download `Overclocked.zip` from [its releases](https://github.com/NiceMan9018/overclocked/releases) and put it into the `shaderpacks` folder, still zipped.
 3. Pick a shader pack in the game under Options > Video Settings > Shaders.
 

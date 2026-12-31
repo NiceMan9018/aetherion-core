@@ -67,6 +67,8 @@ final class PackShaderInstance extends ShaderInstance {
     final boolean writesFlag;
     private final int flagValueLocation;
     private final int minLightLocation;
+    /** The exit plane of a portal world in terrain programs (GlslPatcher.injectClipDistance), -1 without. */
+    final int clipPlaneLocation;
     /** The injected alpha test's threshold (GlslPatcher.injectAlphaTest), -1 if the program has none. */
     private final int alphaTestLocation;
     /** Self-test: programs whose location-0 output could not be found, so no alpha test was injected. */
@@ -115,6 +117,7 @@ final class PackShaderInstance extends ShaderInstance {
         }
         textureMatrix0Location = GL20C.glGetUniformLocation(id, "aetherion_TextureMatrix0");
         minLightLocation = GL20C.glGetUniformLocation(id, "aetherion_minLight");
+        clipPlaneLocation = GL20C.glGetUniformLocation(id, "aetherion_ClipPlane");
         alphaTestLocation = GL20C.glGetUniformLocation(id, GlslPatcher.ALPHA_TEST_UNIFORM);
         flagValueLocation = writesFlag ? GL20C.glGetUniformLocation(id, "aetherion_dimensionValue") : -1;
         drawState = ProgramDrawState.of(pipeline.pack.properties(), program,

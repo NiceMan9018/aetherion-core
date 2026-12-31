@@ -32,6 +32,9 @@ final class PortalProgram implements AutoCloseable {
     private final int fogColor;
     private final int skyColor;
     private final int skyGradient;
+    private final int minDepthLocation;
+    /** See {@link #keepBehind}. */
+    private float minDepth;
     private final int vertexArray;
     private final int vertexBuffer;
 
@@ -56,6 +59,7 @@ final class PortalProgram implements AutoCloseable {
         fogColor = GL20C.glGetUniformLocation(program, "u_FogColor");
         skyColor = GL20C.glGetUniformLocation(program, "u_SkyColor");
         skyGradient = GL20C.glGetUniformLocation(program, "u_SkyGradient");
+        minDepthLocation = GL20C.glGetUniformLocation(program, "u_MinDepth");
 
         vertexArray = GL30C.glGenVertexArrays();
         vertexBuffer = GL15C.glGenBuffers();
@@ -66,6 +70,11 @@ final class PortalProgram implements AutoCloseable {
         GL20C.glVertexAttribPointer(0, 3, GL11C.GL_FLOAT, false, 3 * Float.BYTES, 0L);
         GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
         VertexBuffer.unbind();
+    }
+
+    /** Depths nearer than this are written as this, until set back to 0. */
+    void keepBehind(float depth) {
+        minDepth = depth;
     }
 
     /** Draws a convex surface given as corners in fan order, transformed by {@code mvp}. */
@@ -99,6 +108,7 @@ final class PortalProgram implements AutoCloseable {
             GL20C.glUniform4f(skyColor, sky[0], sky[1], sky[2], 1.0F);
         }
         GL20C.glUniform1i(skyGradient, gradient ? 1 : 0);
+        GL20C.glUniform1f(minDepthLocation, minDepth);
     }
 
     private void draw(float[] corners) {

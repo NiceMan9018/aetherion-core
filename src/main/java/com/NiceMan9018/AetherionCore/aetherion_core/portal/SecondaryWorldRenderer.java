@@ -1,5 +1,13 @@
 package com.NiceMan9018.AetherionCore.aetherion_core.portal;
 
+import com.NiceMan9018.AetherionCore.aetherion_core.chunk.compile.HiddenBlocks;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import java.util.ArrayList;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.level.block.Portal;
+import net.minecraft.world.level.block.RenderShape;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import java.util.SortedSet;
 import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
@@ -488,7 +496,8 @@ public final class SecondaryWorldRenderer implements AutoCloseable {
         }
         var cracks = context.detachedRenderer().cracks();
         List<Entity> passing = passing(minecraft, viewer);
-        if (!any && !entities && cracks.isEmpty() && passing.isEmpty()) {
+        List<BlockPos> portals = innerPortals();
+        if (!any && !entities && cracks.isEmpty() && passing.isEmpty() && portals.isEmpty()) {
             return;
         }
         BlockEntityRenderDispatcher dispatcher = minecraft.getBlockEntityRenderDispatcher();
@@ -527,6 +536,14 @@ public final class SecondaryWorldRenderer implements AutoCloseable {
                     blockEntitiesDrawn++;
                 }
             }
+            for (BlockPos pos : portals) {
+                pose.pushPose();
+                pose.translate(pos.getX() - position.x, pos.getY() - position.y, pos.getZ() - position.z);
+                minecraft.getBlockRenderer().renderSingleBlock(context.level().getBlockState(pos), pose, blockEntityBuffers,
+                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+                pose.popPose();
+            }
+            innerPortalsDrawn = portals.size();
             blockEntityBuffers.endBatch();
             blockEntityTypes.endFrame();
             if (!cracks.isEmpty()) {
@@ -542,6 +559,32 @@ public final class SecondaryWorldRenderer implements AutoCloseable {
             dispatcher.prepare(minecraft.level, viewer, minecraft.hitResult);
             minecraft.getEntityRenderDispatcher().prepare(minecraft.level, viewer, minecraft.crosshairPickEntity);
         }
+    }
+
+    /** Portal blocks drawn as they look in Minecraft, in the last frame (self-test). */
+    public int innerPortalsDrawn;
+
+    /**
+     * Portals seen in this world through the opening. No view is drawn inside a view, and their blocks are left out of the
+     * terrain while they have one of their own, which leaves an empty frame: they get their usual surface instead. Not the
+     * one this view looks out of, whose blocks are on the exit's surface.
+     */
+    private List<BlockPos> innerPortals() {
+        LongSet hidden = HiddenBlocks.in(context.level().dimension());
+        if (hidden.isEmpty()) {
+            return List.of();
+        }
+        List<BlockPos> found = new ArrayList<>();
+        for (LongIterator it = hidden.iterator(); it.hasNext(); ) {
+            BlockPos pos = BlockPos.of(it.nextLong());
+            double beyondExit = clipPlane[0] * (pos.getX() + 0.5 - position.x) + clipPlane[1] * (pos.getY() + 0.5 - position.y)
+                    + clipPlane[2] * (pos.getZ() + 0.5 - position.z) + clipPlane[3];
+            if (beyondExit > 0.6 && context.level().getBlockState(pos).getRenderShape() == RenderShape.MODEL
+                    && context.level().getBlockState(pos).getBlock() instanceof Portal && frustum.isVisible(new AABB(pos))) {
+                found.add(pos);
+            }
+        }
+        return found;
     }
 
     /** As vanilla's: the block's own faces again, with the cracks on them. */
