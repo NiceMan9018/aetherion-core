@@ -14,7 +14,7 @@ A rendering engine for Minecraft 1.21.1 on NeoForge. It replaces Sodium and Iris
 - **Terrain, mobs and particles** are drawn by its own renderer, which leaves out what you can't see.
 - **Shader packs** made for OptiFine and Iris work. Tested with Complementary Reimagined, Bliss and AstraLex.
 - **[Overclocked](https://github.com/NiceMan9018/overclocked)** is our own shader pack, in a format made for Aetherion. It is a separate download. In our tests at 1080p it ran about three times as fast as Complementary.
-- **Other worlds** can be drawn at the same time as yours, with their own light, weather, mobs and particles. Our second mod, Transitional Gateways, uses this for its portals; it isn't released yet.
+- **Other worlds** can be drawn at the same time as yours, with their own light, weather, mobs and particles. Our second mod, [Transitional Gateways](https://github.com/NiceMan9018/transitional-gateways), uses this for its portals. It is a separate download.
 - **PBR resource packs** and **Distant Horizons** are supported.
 - **Its own Video Settings screen.** Hold Shift while opening it to get Minecraft's own.
 

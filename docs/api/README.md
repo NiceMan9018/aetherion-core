@@ -91,7 +91,7 @@ Only allow this when your feed delivers exactly what the server would send.
 
 ## A complete example
 
-Our mod Transitional Gateways (not released yet) builds its see-through portals on this API.
+[Transitional Gateways](https://github.com/NiceMan9018/transitional-gateways) builds its see-through portals on this API.
 
 ## License
 
